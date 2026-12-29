@@ -2,7 +2,7 @@
 
 CKMOS is a configurable university operations platform delivered as **isolated, dedicated deployments per university** (never interconnected across unrelated customers), with support for **multi-university group deployments under a single owner/trust** on one shared codebase. It connects academic administration, student services, finance, examinations, communications, workflow automation, and AI assistance in one governed system.
 
-> This repository blueprint describes the planned product and architecture. It is not a claim that the application has already been implemented.
+> This repository started as a blueprint and now includes the working Phase 1–4 foundation across Web, NestJS API, PostgreSQL + `pgvector` + RLS, FastAPI AI/OCR service, workflow DAG engine, desktop Tauri shell, ADRs, CI, and production Dockerfiles.
 
 ## Product vision
 
@@ -94,46 +94,64 @@ ckmos/
 
 ## Development status
 
-**Current status: planning / blueprint.** No application code, migrations, credentials, cloud resources, or integrations are included in this documentation bundle.
+**Current status: live Phase 1–4 foundation (working locally against PostgreSQL + 1,000 seeded students & 24 faculty).**
 
-## Getting started (once the repository is scaffolded)
+### Implemented & verified
 
-The commands below are the intended developer experience. They become usable after the matching app packages and scripts are created.
+- **Backend (`apps/api`, NestJS modular monolith):** REST `/api/v1`, Swagger `/api/docs`, RS256 OIDC JWT verifier + global `AuthGuard` + RBAC/scope policy, security headers + fixed-window rate limiter, `tenantId` + PostgreSQL RLS (`001_rls_and_pgvector.sql`), bounded cursor pagination, transactional `OutboxEvent` + append-only `AuditEvent`.
+- **Core ERP modules:** `students` (+ dry-run CSV bulk import up to 5,000 rows), `staff` (+ weekly timetable + HOD-routed leave requests), `academics` (departments, programmes, offerings), `attendance` (batch submit + rollups + 365-day heatmap query), `examinations` (grading bands + approval-gated result publish), `finance` (integer-paise `BigInt` bulk invoicing + balanced double-entry ledger + idempotent payment verify), `notifications` (in-app notices & unread counts).
+- **Automation & integrations:** `@ckmos/workflow-schema` (strict DAG validator + **all 6 starter templates**), safe DAG simulator, `OutboxRouterService`, `ApprovalRequest` inbox, AES-256-GCM **HMAC-SHA256 signed outgoing webhooks** + SSRF guard + dispatcher (for optional standalone n8n).
+- **AI & OCR (`apps/ai-service`, FastAPI):** private internal gateway (`X-CKMOS-Internal-Key`), pre-LLM permission-filtered retrieval (`filter_chunks_for_actor`), human-in-the-loop OCR review (`auto_rejected: false`).
+- **Web (`apps/web`, Next.js 15, Editorial Tech Wrapped UI):** `/`, `/faculty`, `/portal`, `/students`, `/students/[id]`, `/attendance`, `/examinations`, `/finance`, `/workflows`, `/approvals`, `/notifications`, `/assistant`, `/documents`, `/webhooks`, `/audit`, `/login` (self-hosted `@fontsource` fonts + role-filtered nav preview).
+- **Desktop (`apps/desktop`, Tauri v2):** online-first least-privilege shell ([ADR-006](docs/adr/006-desktop-online-first.md)).
+- **Docs, CI & Containers:** `docs/adr/001..008`, [docs/deployment.md](docs/deployment.md), `.github/workflows/ci.yml`, production Dockerfiles, `infra/docker/compose.prod.yml`, `.env.prod.example`.
+- **Automated tests:** 42 unit tests passing (`33` API + `3` design-tokens + `4` workflow-schema + `2` Python AI policy).
+
+### Still planned
+
+- `apps/mobile` (Expo / React Native)
+- Full Web PKCE Keycloak login & session refresh flow
+- S3/MinIO document upload + malware scan + real OCR & LLM provider adapters
+- Real BullMQ/Redis workers, cron scheduler, React Flow drag-and-drop workflow editor
+- External payment/email/SMS adapters, async PDF receipts/grade cards, OpenTelemetry dashboards
+
+## Getting started (local development)
 
 ### Prerequisites
 
-- Node.js LTS and a package manager (pnpm recommended)
-- Python 3.11+ for the AI service
-- Docker and Docker Compose
-- PostgreSQL and Redis (local containers are acceptable)
-- An S3-compatible local or hosted object store
-- OIDC development identity provider
+- Node.js LTS and `pnpm@10`
+- Python 3.11+ (with `fastapi` and `uvicorn` for `apps/ai-service`)
+- Docker Desktop (for PostgreSQL + `pgvector`, Redis, optional MinIO & Keycloak)
 
-### Planned local startup
+### Local startup
 
 ```bash
 # 1. Install workspace dependencies
 pnpm install
 
-# 2. Start infrastructure dependencies
- docker compose -f infra/docker/compose.dev.yml up -d
-
-# 3. Copy example environment files and configure local values
+# 2. Copy example env files
 cp .env.example .env
+cp .env.example apps/api/.env
 
-# 4. Apply database migrations
-pnpm db:migrate
+# 3. Start PostgreSQL and Redis (or run pnpm infra:up for all 4 services)
+docker compose -f infra/docker/compose.dev.yml up -d postgres redis
 
-# 5. Seed development-only demo data
+# 4. Push schema, apply RLS + pgvector, and seed 1,000 students + 24 faculty
+pnpm db:generate
+pnpm db:push
+# Apply apps/api/prisma/sql/001_rls_and_pgvector.sql to PostgreSQL
 pnpm db:seed
 
-# 6. Start web, API, and supporting services
+# 5. Start Web (:3000) and API (:4000/api/v1, Swagger /api/docs)
 pnpm dev
+
+# 6. Optional: start FastAPI AI/OCR service (:8000/docs)
+cd apps/ai-service && python -m uvicorn app.main:app --reload --port 8000
 ```
 
 Do not commit real credentials or real student/employee records. Use synthetic development data only.
 
-## Environment configuration (planned)
+## Environment configuration (example)
 
 Use environment variables or a secret manager; never hard-code credentials.
 

@@ -1,0 +1,11 @@
+[package]
+name = "ckmos-desktop"
+version = "0.1.0"
+description = "CKMOS online-first desktop shell"
+edition = "2021"
+
+[dependencies]
+tauri = { version = "2", features = [] }
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }

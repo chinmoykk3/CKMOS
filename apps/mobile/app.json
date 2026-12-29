@@ -1,0 +1,24 @@
+{
+  "expo": {
+    "name": "CKMOS",
+    "slug": "ckmos-mobile",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "scheme": "ckmos",
+    "userInterfaceStyle": "light",
+    "backgroundColor": "#F7F7F3",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "edu.ckmos.mobile"
+    },
+    "android": {
+      "package": "edu.ckmos.mobile",
+      "adaptiveIcon": {
+        "backgroundColor": "#171918"
+      }
+    },
+    "extra": {
+      "apiBaseUrl": "http://localhost:4000/api/v1"
+    }
+  }
+}

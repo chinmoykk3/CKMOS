@@ -1,0 +1,9 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Minimal least-privilege window capabilities for online-first CKMOS shell (no local FS or shell access).",
+  "windows": ["main"],
+  "permissions": [
+    "core:default"
+  ]
+}
