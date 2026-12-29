@@ -1,18 +1,97 @@
-import React from 'react';
+'use client';
+
+import React, { useCallback, useEffect, useState } from 'react';
 import { AppShell } from '@/components/AppShell';
 import { Button } from '@/components/Button';
+import {
+  activateWorkflowTemplateApi,
+  fetchWorkflowTemplates,
+  validateWorkflowApi,
+  type WorkflowTemplateView,
+  type WorkflowValidationView,
+} from '@/lib/api';
 
 const NODE_PALETTE = [
-  'Trigger · Domain Event',
-  'Trigger · Schedule',
-  'Condition · Threshold Check',
-  'Approval · Role Checkpoint',
-  'Action · Send Notification',
-  'Action · Queue Report',
-  'End',
+  'trigger · domain event',
+  'condition · typed check',
+  'approval · role gate',
+  'delay · relative offset',
+  'action · allow-listed',
+  'end · terminate',
 ];
 
 export default function WorkflowsPage() {
+  const [templates, setTemplates] = useState<WorkflowTemplateView[]>([]);
+  const [selectedSlug, setSelectedSlug] = useState('');
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [validation, setValidation] = useState<WorkflowValidationView | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [validating, setValidating] = useState(false);
+  const [activating, setActivating] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<string | null>(null);
+
+  const loadTemplates = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    const res = await fetchWorkflowTemplates();
+    if (res.ok && res.data.length > 0) {
+      setTemplates(res.data);
+      setSelectedSlug((prev) => prev || res.data[0].slug);
+      setSelectedNodeId((prev) => prev || res.data[0].graph.nodes[0]?.id || null);
+    } else if (!res.ok) {
+      setError(res.error);
+    }
+    setLoading(false);
+  }, []);
+
+  useEffect(() => {
+    void loadTemplates();
+  }, [loadTemplates]);
+
+  const activeTemplate = templates.find((t) => t.slug === selectedSlug) ?? templates[0] ?? null;
+  const activeNode =
+    activeTemplate?.graph.nodes.find((n) => n.id === selectedNodeId) ??
+    activeTemplate?.graph.nodes[0] ??
+    null;
+
+  function handleSelectTemplate(slug: string) {
+    setSelectedSlug(slug);
+    const next = templates.find((t) => t.slug === slug);
+    setSelectedNodeId(next?.graph.nodes[0]?.id ?? null);
+    setValidation(null);
+    setFeedback(null);
+    setError(null);
+  }
+
+  async function handleValidate() {
+    if (!activeTemplate) return;
+    setValidating(true);
+    setError(null);
+    setFeedback(null);
+    const res = await validateWorkflowApi(activeTemplate.graph);
+    if (res.ok) {
+      setValidation(res.data);
+    } else {
+      setError(res.error);
+    }
+    setValidating(false);
+  }
+
+  async function handleActivate() {
+    if (!activeTemplate) return;
+    setActivating(true);
+    setError(null);
+    setFeedback(null);
+    const res = await activateWorkflowTemplateApi(activeTemplate.slug);
+    if (res.ok) {
+      setFeedback(`Activated "${activeTemplate.title}" as immutable version v${res.version}.`);
+    } else {
+      setError(res.error);
+    }
+    setActivating(false);
+  }
+
   return (
     <AppShell>
       <div className="ck-workspace-wrap">
@@ -27,28 +106,93 @@ export default function WorkflowsPage() {
           }}
         >
           <div>
-            <div className="ck-label">Automation · Studio Foundation</div>
+            <div className="ck-label">Automation · Strict DAG Studio</div>
             <h1 style={{ margin: '4px 0 0', fontSize: '1.75rem', letterSpacing: '-0.02em' }}>
-              Attendance Warning (Template Preview)
+              {activeTemplate ? activeTemplate.title : 'Workflow Studio'}
             </h1>
           </div>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <span className="ck-badge">Draft v1</span>
-            <Button variant="secondary" disabled>Validate</Button>
-            <Button variant="secondary" disabled>Test run</Button>
-            <Button variant="primary" disabled>Activate</Button>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            {templates.length > 0 && (
+              <select
+                className="ck-select"
+                aria-label="Choose starter template"
+                value={selectedSlug}
+                onChange={(e) => handleSelectTemplate(e.target.value)}
+              >
+                {templates.map((t) => (
+                  <option key={t.slug} value={t.slug}>
+                    Template: {t.title}
+                  </option>
+                ))}
+              </select>
+            )}
+            <Button
+              variant="secondary"
+              disabled={!activeTemplate || validating}
+              onClick={() => void handleValidate()}
+            >
+              {validating ? 'Validating…' : 'Validate DAG'}
+            </Button>
+            <Button
+              variant="primary"
+              disabled={!activeTemplate || activating}
+              onClick={() => void handleActivate()}
+            >
+              {activating ? 'Activating…' : 'Activate'}
+            </Button>
           </div>
         </div>
 
-        <div className="ck-notice">
-          <span>
-            Phase 3 workflow execution (BullMQ + React Flow editor + outbox router) is queued next after Phase 1 &amp; Phase 2 foundations are verified.
-          </span>
-        </div>
+        {activeTemplate && (
+          <p className="ck-card-context" style={{ marginBottom: 14 }}>
+            {activeTemplate.description}
+          </p>
+        )}
+
+        {feedback && (
+          <div className="ck-notice" style={{ background: 'var(--mint)' }} role="status">
+            <span>{feedback}</span>
+          </div>
+        )}
+
+        {error && (
+          <div className="ck-notice ck-notice-warn" role="alert">
+            <span>{error}</span>
+            <Button variant="secondary" onClick={() => void loadTemplates()}>
+              Retry
+            </Button>
+          </div>
+        )}
+
+        {validation && (
+          <div
+            className="ck-notice"
+            style={{ background: validation.valid ? 'var(--mint)' : 'var(--yellow)' }}
+            role="status"
+          >
+            <div>
+              <strong>{validation.valid ? 'DAG valid.' : 'Validation issues found.'}</strong>{' '}
+              <span className="ck-mono-id">
+                {validation.stats.nodeCount} nodes · {validation.stats.edgeCount} edges · depth{' '}
+                {validation.stats.maxDepth} · approval gate:{' '}
+                {validation.stats.hasApprovalCheckpoint ? 'yes' : 'no'}
+              </span>
+              {validation.issues.length > 0 && (
+                <ul style={{ margin: '8px 0 0', paddingLeft: 18 }}>
+                  {validation.issues.map((issue, i) => (
+                    <li key={`${issue.code}-${i}`} className="ck-mono-id">
+                      {issue.code}: {issue.message}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+        )}
 
         <div className="ck-studio-grid">
           <aside className="ck-card ck-card-compact" style={{ justifyContent: 'flex-start' }}>
-            <div className="ck-label">Node Palette</div>
+            <div className="ck-label">Allow-Listed Nodes</div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               {NODE_PALETTE.map((node) => (
                 <div
@@ -68,35 +212,90 @@ export default function WorkflowsPage() {
             </div>
           </aside>
 
-          <section className="ck-studio-canvas" aria-label="Workflow canvas preview">
-            <div className="ck-node">
-              <div className="ck-label">Trigger</div>
-              <div style={{ fontWeight: 600, marginTop: 4 }}>attendance.updated</div>
-            </div>
-            <div className="ck-node-line" aria-hidden="true" />
-            <div className="ck-node" style={{ background: 'var(--yellow)' }}>
-              <div className="ck-label">Condition</div>
-              <div style={{ fontWeight: 600, marginTop: 4 }}>Below institution threshold</div>
-            </div>
-            <div className="ck-node-line" aria-hidden="true" />
-            <div className="ck-node" style={{ background: 'var(--mint)' }}>
-              <div className="ck-label">Action</div>
-              <div style={{ fontWeight: 600, marginTop: 4 }}>Notify student &amp; create advisor task</div>
-            </div>
+          <section className="ck-studio-canvas" aria-label="Workflow canvas">
+            {loading ? (
+              <div className="ck-skeleton" style={{ height: 260, width: 240 }} />
+            ) : !activeTemplate ? (
+              <p className="ck-card-context">Start the CKMOS API to load starter workflow templates.</p>
+            ) : (
+              activeTemplate.graph.nodes.map((node, idx) => {
+                const isSelected = activeNode?.id === node.id;
+                const bg =
+                  node.type === 'condition' || node.type === 'approval' || node.type === 'delay'
+                    ? 'var(--yellow)'
+                    : node.type === 'action'
+                      ? 'var(--mint)'
+                      : 'var(--white)';
+                return (
+                  <React.Fragment key={node.id}>
+                    {idx > 0 && <div className="ck-node-line" aria-hidden="true" />}
+                    <button
+                      type="button"
+                      onClick={() => setSelectedNodeId(node.id)}
+                      className="ck-node"
+                      style={{
+                        textAlign: 'left',
+                        cursor: 'pointer',
+                        background: bg,
+                        color: 'var(--ink)',
+                        borderWidth: isSelected ? 2 : 1,
+                        borderColor: 'var(--ink)',
+                      }}
+                    >
+                      <div className="ck-label">{node.type}</div>
+                      <div style={{ fontWeight: 600, marginTop: 4 }}>{node.label}</div>
+                    </button>
+                  </React.Fragment>
+                );
+              })
+            )}
           </section>
 
           <aside className="ck-card ck-card-compact" style={{ justifyContent: 'flex-start' }}>
-            <div className="ck-label">Node Settings</div>
-            <p className="ck-card-context">
-              Select a node once React Flow editing is connected in Phase 3. All user workflows remain versioned, allow-listed, and audited — no arbitrary executable code.
-            </p>
-            <div style={{ borderTop: 'var(--border)', paddingTop: 12 }}>
-              <div className="ck-label">Guarantees</div>
+            <div className="ck-label">Node Inspector</div>
+            {activeNode ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div>
+                  <div className="ck-meta" style={{ opacity: 0.72 }}>ID</div>
+                  <div className="ck-mono-id">{activeNode.id}</div>
+                </div>
+                <div>
+                  <div className="ck-meta" style={{ opacity: 0.72 }}>Type</div>
+                  <span className="ck-badge">{activeNode.type}</span>
+                </div>
+                <div>
+                  <div className="ck-meta" style={{ opacity: 0.72 }}>Label</div>
+                  <div style={{ fontWeight: 600 }}>{activeNode.label}</div>
+                </div>
+                <div>
+                  <div className="ck-meta" style={{ opacity: 0.72 }}>Configuration</div>
+                  <pre
+                    className="ck-mono-id"
+                    style={{
+                      margin: '6px 0 0',
+                      padding: 10,
+                      borderRadius: 10,
+                      background: 'var(--ivory)',
+                      border: 'var(--border)',
+                      overflowX: 'auto',
+                      fontSize: '0.75rem',
+                    }}
+                  >
+                    {JSON.stringify(activeNode.config, null, 2)}
+                  </pre>
+                </div>
+              </div>
+            ) : (
+              <p className="ck-card-context">Select a node on the canvas to inspect its configuration.</p>
+            )}
+
+            <div style={{ borderTop: 'var(--border)', paddingTop: 12, marginTop: 8 }}>
+              <div className="ck-label">Safety Guarantees</div>
               <ul style={{ margin: '8px 0 0', paddingLeft: 18, fontSize: '0.875rem', lineHeight: 1.55 }}>
-                <li>At-least-once delivery</li>
-                <li>Idempotent side effects</li>
-                <li>Human approval checkpoints</li>
-                <li>Isolated BullMQ queues</li>
+                <li>Strict DAG (no infinite loops)</li>
+                <li>Zero arbitrary script execution</li>
+                <li>Version-pinned activations</li>
+                <li>Approval gates on result publish</li>
               </ul>
             </div>
           </aside>

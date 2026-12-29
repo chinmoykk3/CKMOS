@@ -446,3 +446,94 @@ export async function fetchAuditEvents(params: {
     };
   }
 }
+
+export interface WorkflowNodeView {
+  id: string;
+  type: 'trigger' | 'condition' | 'approval' | 'action' | 'delay' | 'end';
+  label: string;
+  config: Record<string, unknown>;
+}
+
+export interface WorkflowEdgeView {
+  id: string;
+  source: string;
+  target: string;
+  conditionBranch?: 'true' | 'false';
+}
+
+export interface WorkflowTemplateView {
+  slug: string;
+  title: string;
+  description: string;
+  graph: {
+    name: string;
+    nodes: WorkflowNodeView[];
+    edges: WorkflowEdgeView[];
+  };
+}
+
+export interface WorkflowValidationView {
+  valid: boolean;
+  issues: Array<{ code: string; nodeId?: string; message: string }>;
+  stats: {
+    nodeCount: number;
+    edgeCount: number;
+    maxDepth: number;
+    hasApprovalCheckpoint: boolean;
+  };
+}
+
+export async function fetchWorkflowTemplates(): Promise<
+  { ok: true; data: WorkflowTemplateView[] } | { ok: false; error: string }
+> {
+  try {
+    const res = await fetch(`${API_BASE}/workflows/templates`, { cache: 'no-store' });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true, data: (await res.json()) as WorkflowTemplateView[] };
+  } catch {
+    return {
+      ok: false,
+      error: 'Could not reach CKMOS API at localhost:4000 to load workflow templates.',
+    };
+  }
+}
+
+export async function validateWorkflowApi(
+  graph: WorkflowTemplateView['graph'],
+): Promise<{ ok: true; data: WorkflowValidationView } | { ok: false; error: string }> {
+  try {
+    const res = await fetch(`${API_BASE}/workflows/validate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(graph),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true, data: (await res.json()) as WorkflowValidationView };
+  } catch {
+    return { ok: false, error: 'Network error while validating workflow graph.' };
+  }
+}
+
+export async function activateWorkflowTemplateApi(
+  slug: string,
+): Promise<{ ok: true; version: number } | { ok: false; error: string }> {
+  try {
+    const res = await fetch(`${API_BASE}/workflows/templates/${slug}/activate`, {
+      method: 'POST',
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    const body = (await res.json()) as { version: number };
+    return { ok: true, version: body.version };
+  } catch {
+    return { ok: false, error: 'Network error while activating workflow template.' };
+  }
+}

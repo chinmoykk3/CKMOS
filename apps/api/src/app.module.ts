@@ -23,6 +23,8 @@ import { AcademicsService } from './modules/academics/academics.service';
 import { ExaminationsController } from './modules/examinations/examinations.controller';
 import { ExaminationsService } from './modules/examinations/examinations.service';
 import { AuditController } from './modules/audit/audit.controller';
+import { WorkflowsController } from './modules/workflows/workflows.controller';
+import { WorkflowsService } from './modules/workflows/workflows.service';
 
 @Module({
   imports: [
@@ -43,6 +45,7 @@ import { AuditController } from './modules/audit/audit.controller';
     FinanceController,
     ExaminationsController,
     AuditController,
+    WorkflowsController,
   ],
   providers: [
     {
@@ -59,6 +62,7 @@ import { AuditController } from './modules/audit/audit.controller';
     OutboxDispatcherService,
     FinanceService,
     ExaminationsService,
+    WorkflowsService,
   ],
 })
 export class AppModule {}
