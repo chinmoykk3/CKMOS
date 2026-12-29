@@ -1,4 +1,4 @@
-import { Controller, Get, Header, Query, Req, Res } from '@nestjs/common';
+import { Controller, ForbiddenException, Get, Header, Query, Req, Res } from '@nestjs/common';
 import { ApiBearerAuth, ApiQuery, ApiTags } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import { formatMinorUnits } from '@ckmos/design-tokens';
@@ -32,7 +32,16 @@ export class ReportsController {
   @RequirePermissions('overview:read')
   @Header('Cache-Control', 'private, max-age=30')
   @ApiQuery({ name: 'tenant', required: false })
-  async getDepartmentSummary(@Query('tenant') tenantSlug?: string) {
+  async getDepartmentSummary(
+    @CurrentActor() actor: AuthActor | undefined,
+    @Query('tenant') tenantSlug?: string,
+  ) {
+    if (actor && actor.roles.length === 1 && actor.roles[0] === 'STUDENT') {
+      throw new ForbiddenException({
+        code: 'REPORTS_RESTRICTED',
+        message: 'Department reports are restricted to faculty and administrators.',
+      });
+    }
     const tenant = await this.tenants.resolveActiveTenant(tenantSlug);
     const threshold = tenant.settings?.attendanceThresholdPct ?? 75;
     const currency = tenant.settings?.currency ?? 'INR';
@@ -105,6 +114,12 @@ export class ReportsController {
     @Req() req: Request & { requestId?: string },
     @Query('tenant') tenantSlug?: string,
   ) {
+    if (actor && actor.roles.length === 1 && actor.roles[0] === 'STUDENT') {
+      throw new ForbiddenException({
+        code: 'REPORTS_RESTRICTED',
+        message: 'Attendance shortage exports are restricted to faculty and administrators.',
+      });
+    }
     const tenant = await this.tenants.resolveActiveTenant(tenantSlug);
     const threshold = tenant.settings?.attendanceThresholdPct ?? 75;
 

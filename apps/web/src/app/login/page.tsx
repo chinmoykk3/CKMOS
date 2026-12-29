@@ -1,71 +1,105 @@
 'use client';
 
-import React, { useState } from 'react';
+import React from 'react';
 import Link from 'next/link';
-import { Button } from '@/components/Button';
 
-export default function LoginPage() {
-  const [notice, setNotice] = useState<string | null>(null);
+const PORTALS = [
+  {
+    href: '/login/admin',
+    label: 'ADMIN',
+    title: 'Administrator',
+    desc: 'Full ERP access: overview, students, finance ledger, exams, workflows, approvals, reports, webhooks & audit log.',
+    bg: 'var(--ink)',
+    color: 'var(--white)',
+    border: '1px solid var(--ink)',
+  },
+  {
+    href: '/login/faculty',
+    label: 'FACULTY',
+    title: 'Faculty / Teacher',
+    desc: 'Teaching workspace: timetable, student directory, batch attendance, marks entry, leave requests, reports & notices.',
+    bg: 'var(--mint)',
+    color: 'var(--ink)',
+    border: 'var(--border)',
+  },
+  {
+    href: '/login/student',
+    label: 'STUDENT',
+    title: 'Student',
+    desc: 'Personal portal only: your attendance, weekly schedule, fee status, notices & read-only campus assistant.',
+    bg: 'var(--yellow)',
+    color: 'var(--ink)',
+    border: 'var(--border)',
+  },
+];
 
-  function handleSsoClick() {
-    const issuer = process.env.NEXT_PUBLIC_OIDC_ISSUER_URL;
-    if (!issuer) {
-      setNotice(
-        'SSO is running in local dev-bypass mode. Configure NEXT_PUBLIC_OIDC_ISSUER_URL and start Keycloak (pnpm infra:up) to enable live OIDC PKCE sign-in.',
-      );
-      return;
-    }
-    window.location.href = `${issuer.replace(/\/$/, '')}/protocol/openid-connect/auth?client_id=ckmos-web&response_type=code&scope=openid%20profile%20email&redirect_uri=${encodeURIComponent(`${window.location.origin}/`)}`;
-  }
-
+export default function LoginChooserPage() {
   return (
     <main
       style={{
         minHeight: '100vh',
         display: 'grid',
         placeItems: 'center',
-        padding: '24px 16px',
+        padding: '32px 16px',
       }}
     >
-      <section className="ck-card" style={{ width: '100%', maxWidth: 440, gap: 18 }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+      <section style={{ width: '100%', maxWidth: 960, display: 'flex', flexDirection: 'column', gap: 24 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <div className="ck-brand-mark" aria-hidden="true">CK</div>
             <span className="ck-brand-name">CKMOS</span>
           </div>
-          <span className="ck-label">University SSO</span>
+          <span className="ck-label">Role-Based Campus Sign In</span>
         </div>
 
         <div>
-          <h1 style={{ margin: 0, fontSize: '1.85rem', letterSpacing: '-0.03em' }}>
-            Sign in to campus.
+          <h1 className="ck-headline" style={{ margin: 0 }}>
+            Choose your portal.
           </h1>
-          <p className="ck-card-context" style={{ marginTop: 6 }}>
-            Use your institution&apos;s OIDC account (Keycloak or SSO) to access your role-specific workspace.
+          <p className="ck-card-context" style={{ marginTop: 8, maxWidth: 580 }}>
+            Administrators, faculty members, and students sign in through separate portals with strictly enforced permissions on both the interface and API.
           </p>
         </div>
 
-        <Button
-          variant="primary"
-          onClick={handleSsoClick}
-          style={{ width: '100%', padding: '12px 18px' }}
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))',
+            gap: 20,
+          }}
         >
-          Continue with University SSO
-        </Button>
-
-        {notice && (
-          <div className="ck-notice ck-notice-warn" style={{ marginBottom: 0 }} role="status">
-            <span>{notice}</span>
-          </div>
-        )}
-
-        <div style={{ borderTop: 'var(--border)', paddingTop: 14 }}>
-          <div className="ck-label" style={{ marginBottom: 10 }}>Local Preview Workspaces</div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
-            <Link href="/" className="ck-btn ck-btn-secondary">Admin</Link>
-            <Link href="/faculty" className="ck-btn ck-btn-secondary">Teacher</Link>
-            <Link href="/portal" className="ck-btn ck-btn-secondary">Student</Link>
-          </div>
+          {PORTALS.map((p) => (
+            <Link
+              key={p.href}
+              href={p.href}
+              style={{
+                background: p.bg,
+                color: p.color,
+                border: p.border,
+                borderRadius: 'var(--radius-lg)',
+                padding: 28,
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'space-between',
+                gap: 24,
+                minHeight: 230,
+                boxShadow: 'var(--shadow)',
+              }}
+            >
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <span className="ck-label" style={{ opacity: 0.78 }}>{p.label}</span>
+                <h2 style={{ margin: 0, fontSize: '1.65rem', letterSpacing: '-0.025em' }}>
+                  {p.title}
+                </h2>
+                <p style={{ margin: 0, fontSize: '0.9rem', lineHeight: 1.5, opacity: 0.85 }}>
+                  {p.desc}
+                </p>
+              </div>
+              <span className="ck-meta" style={{ fontWeight: 600 }}>
+                Sign in →
+              </span>
+            </Link>
+          ))}
         </div>
       </section>
     </main>

@@ -26,11 +26,29 @@ import type {
 const API_BASE =
   process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:4000/api/v1';
 
+function apiFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const headers = new Headers(init?.headers);
+  if (typeof window !== 'undefined') {
+    try {
+      const raw = window.localStorage.getItem('ckmos_session_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw) as { token?: string };
+        if (parsed?.token && !headers.has('Authorization')) {
+          headers.set('Authorization', `Bearer ${parsed.token}`);
+        }
+      }
+    } catch {
+      // Ignore malformed storage values
+    }
+  }
+  return fetch(input, { ...init, headers });
+}
+
 export async function fetchOverviewSummary(): Promise<
   { ok: true; data: OverviewSummaryDto } | { ok: false; error: string }
 > {
   try {
-    const res = await fetch(`${API_BASE}/overview/summary`, {
+    const res = await apiFetch(`${API_BASE}/overview/summary`, {
       cache: 'no-store',
     });
     if (!res.ok) {
@@ -68,7 +86,7 @@ export async function fetchStudents(params: {
     if (params.cursor) url.searchParams.set('cursor', params.cursor);
     url.searchParams.set('limit', String(params.limit ?? 25));
 
-    const res = await fetch(url.toString(), { cache: 'no-store' });
+    const res = await apiFetch(url.toString(), { cache: 'no-store' });
     if (!res.ok) {
       const err = await res.json().catch(() => null);
       return {
@@ -91,7 +109,7 @@ export async function fetchStudentById(
   id: string,
 ): Promise<{ ok: true; data: StudentSummaryDto } | { ok: false; error: string }> {
   try {
-    const res = await fetch(`${API_BASE}/students/${encodeURIComponent(id)}`, {
+    const res = await apiFetch(`${API_BASE}/students/${encodeURIComponent(id)}`, {
       cache: 'no-store',
     });
     if (!res.ok) {
@@ -111,7 +129,7 @@ export async function bulkImportStudentsApi(payload: {
   { ok: true; data: BulkStudentImportResultDto } | { ok: false; error: string }
 > {
   try {
-    const res = await fetch(`${API_BASE}/students/bulk-import`, {
+    const res = await apiFetch(`${API_BASE}/students/bulk-import`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -141,7 +159,7 @@ export async function fetchInvoices(params: {
     if (params.cursor) url.searchParams.set('cursor', params.cursor);
     url.searchParams.set('limit', String(params.limit ?? 25));
 
-    const res = await fetch(url.toString(), { cache: 'no-store' });
+    const res = await apiFetch(url.toString(), { cache: 'no-store' });
     if (!res.ok) {
       const err = await res.json().catch(() => null);
       return {
@@ -168,7 +186,7 @@ export async function bulkGenerateInvoicesApi(payload: {
   dryRun: boolean;
 }): Promise<{ ok: true; data: BulkInvoiceResultDto } | { ok: false; error: string }> {
   try {
-    const res = await fetch(`${API_BASE}/finance/invoices/bulk-generate`, {
+    const res = await apiFetch(`${API_BASE}/finance/invoices/bulk-generate`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -195,7 +213,7 @@ export async function verifyPaymentApi(payload: {
   idempotencyKey: string;
 }): Promise<{ ok: true; data: VerifyPaymentResultDto } | { ok: false; error: string }> {
   try {
-    const res = await fetch(`${API_BASE}/finance/payments/verify`, {
+    const res = await apiFetch(`${API_BASE}/finance/payments/verify`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -230,7 +248,7 @@ export async function fetchWebhookSubscriptions(): Promise<
   { ok: true; data: WebhookSubscriptionDto[] } | { ok: false; error: string }
 > {
   try {
-    const res = await fetch(`${API_BASE}/webhooks/subscriptions`, { cache: 'no-store' });
+    const res = await apiFetch(`${API_BASE}/webhooks/subscriptions`, { cache: 'no-store' });
     if (!res.ok) {
       const err = await res.json().catch(() => null);
       return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
@@ -253,7 +271,7 @@ export async function createWebhookSubscriptionApi(payload: {
   { ok: true; data: CreateWebhookSubscriptionResponse } | { ok: false; error: string }
 > {
   try {
-    const res = await fetch(`${API_BASE}/webhooks/subscriptions`, {
+    const res = await apiFetch(`${API_BASE}/webhooks/subscriptions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -272,7 +290,7 @@ export async function revokeWebhookSubscriptionApi(
   id: string,
 ): Promise<{ ok: true; data: WebhookSubscriptionDto } | { ok: false; error: string }> {
   try {
-    const res = await fetch(`${API_BASE}/webhooks/subscriptions/${id}/revoke`, {
+    const res = await apiFetch(`${API_BASE}/webhooks/subscriptions/${id}/revoke`, {
       method: 'POST',
     });
     if (!res.ok) {
@@ -295,7 +313,7 @@ export async function fetchWebhookDeliveries(params: {
     const url = new URL(`${API_BASE}/webhooks/deliveries`);
     if (params.cursor) url.searchParams.set('cursor', params.cursor);
     url.searchParams.set('limit', String(params.limit ?? 20));
-    const res = await fetch(url.toString(), { cache: 'no-store' });
+    const res = await apiFetch(url.toString(), { cache: 'no-store' });
     if (!res.ok) {
       const err = await res.json().catch(() => null);
       return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
@@ -316,7 +334,7 @@ export async function fetchAttendanceSessions(params: {
     const url = new URL(`${API_BASE}/attendance/sessions`);
     if (params.cursor) url.searchParams.set('cursor', params.cursor);
     url.searchParams.set('limit', String(params.limit ?? 20));
-    const res = await fetch(url.toString(), { cache: 'no-store' });
+    const res = await apiFetch(url.toString(), { cache: 'no-store' });
     if (!res.ok) {
       const err = await res.json().catch(() => null);
       return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
@@ -337,7 +355,7 @@ export async function submitBatchAttendanceApi(
   { ok: true; data: AttendanceSessionSummaryDto } | { ok: false; error: string }
 > {
   try {
-    const res = await fetch(`${API_BASE}/attendance/sessions/batch`, {
+    const res = await apiFetch(`${API_BASE}/attendance/sessions/batch`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -356,7 +374,7 @@ export async function fetchCourseOfferings(): Promise<
   { ok: true; data: CourseOfferingDto[] } | { ok: false; error: string }
 > {
   try {
-    const res = await fetch(`${API_BASE}/academics/course-offerings`, { cache: 'no-store' });
+    const res = await apiFetch(`${API_BASE}/academics/course-offerings`, { cache: 'no-store' });
     if (!res.ok) {
       const err = await res.json().catch(() => null);
       return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
@@ -371,7 +389,7 @@ export async function fetchExams(): Promise<
   { ok: true; data: ExamDto[] } | { ok: false; error: string }
 > {
   try {
-    const res = await fetch(`${API_BASE}/examinations/exams`, { cache: 'no-store' });
+    const res = await apiFetch(`${API_BASE}/examinations/exams`, { cache: 'no-store' });
     if (!res.ok) {
       const err = await res.json().catch(() => null);
       return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
@@ -393,7 +411,7 @@ export async function createExamApi(payload: {
   maxMarks: number;
 }): Promise<{ ok: true; data: ExamDto } | { ok: false; error: string }> {
   try {
-    const res = await fetch(`${API_BASE}/examinations/exams`, {
+    const res = await apiFetch(`${API_BASE}/examinations/exams`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -413,7 +431,7 @@ export async function submitMarksApi(
   entries: SubmitMarksEntryRequest[],
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   try {
-    const res = await fetch(`${API_BASE}/examinations/exams/${examId}/marks`, {
+    const res = await apiFetch(`${API_BASE}/examinations/exams/${examId}/marks`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ entries }),
@@ -433,7 +451,7 @@ export async function transitionExamResultApi(
   action: 'approve' | 'publish',
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   try {
-    const res = await fetch(`${API_BASE}/examinations/results/${examId}/${action}`, {
+    const res = await apiFetch(`${API_BASE}/examinations/results/${examId}/${action}`, {
       method: 'POST',
     });
     if (!res.ok) {
@@ -458,7 +476,7 @@ export async function fetchAuditEvents(params: {
     if (params.entityType) url.searchParams.set('entityType', params.entityType);
     if (params.cursor) url.searchParams.set('cursor', params.cursor);
     url.searchParams.set('limit', String(params.limit ?? 30));
-    const res = await fetch(url.toString(), { cache: 'no-store' });
+    const res = await apiFetch(url.toString(), { cache: 'no-store' });
     if (!res.ok) {
       const err = await res.json().catch(() => null);
       return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
@@ -513,7 +531,7 @@ export async function fetchWorkflowTemplates(): Promise<
   { ok: true; data: WorkflowTemplateView[] } | { ok: false; error: string }
 > {
   try {
-    const res = await fetch(`${API_BASE}/workflows/templates`, { cache: 'no-store' });
+    const res = await apiFetch(`${API_BASE}/workflows/templates`, { cache: 'no-store' });
     if (!res.ok) {
       const err = await res.json().catch(() => null);
       return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
@@ -531,7 +549,7 @@ export async function validateWorkflowApi(
   graph: WorkflowTemplateView['graph'],
 ): Promise<{ ok: true; data: WorkflowValidationView } | { ok: false; error: string }> {
   try {
-    const res = await fetch(`${API_BASE}/workflows/validate`, {
+    const res = await apiFetch(`${API_BASE}/workflows/validate`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(graph),
@@ -550,7 +568,7 @@ export async function activateWorkflowTemplateApi(
   slug: string,
 ): Promise<{ ok: true; version: number } | { ok: false; error: string }> {
   try {
-    const res = await fetch(`${API_BASE}/workflows/templates/${slug}/activate`, {
+    const res = await apiFetch(`${API_BASE}/workflows/templates/${slug}/activate`, {
       method: 'POST',
     });
     if (!res.ok) {
@@ -592,7 +610,7 @@ export async function simulateWorkflowTemplateApi(
   payload: Record<string, unknown>,
 ): Promise<{ ok: true; data: WorkflowSimulationView } | { ok: false; error: string }> {
   try {
-    const res = await fetch(`${API_BASE}/workflows/templates/${slug}/simulate`, {
+    const res = await apiFetch(`${API_BASE}/workflows/templates/${slug}/simulate`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ payload }),
@@ -613,7 +631,7 @@ export async function fetchApprovals(status?: string): Promise<
   try {
     const url = new URL(`${API_BASE}/workflows/approvals`);
     if (status) url.searchParams.set('status', status);
-    const res = await fetch(url.toString(), { cache: 'no-store' });
+    const res = await apiFetch(url.toString(), { cache: 'no-store' });
     if (!res.ok) {
       const err = await res.json().catch(() => null);
       return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
@@ -634,7 +652,7 @@ export async function decideApprovalApi(
   comment?: string,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   try {
-    const res = await fetch(`${API_BASE}/workflows/approvals/${id}/decide`, {
+    const res = await apiFetch(`${API_BASE}/workflows/approvals/${id}/decide`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ decision, comment: comment?.trim() || undefined }),
@@ -659,7 +677,7 @@ export async function fetchNotifications(params: {
     if (params.unreadOnly) url.searchParams.set('unreadOnly', 'true');
     if (params.cursor) url.searchParams.set('cursor', params.cursor);
     url.searchParams.set('limit', String(params.limit ?? 25));
-    const res = await fetch(url.toString(), { cache: 'no-store' });
+    const res = await apiFetch(url.toString(), { cache: 'no-store' });
     if (!res.ok) {
       const err = await res.json().catch(() => null);
       return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
@@ -681,7 +699,7 @@ export async function createNotificationApi(payload: {
   body: string;
 }): Promise<{ ok: true; data: NotificationDto } | { ok: false; error: string }> {
   try {
-    const res = await fetch(`${API_BASE}/notifications`, {
+    const res = await apiFetch(`${API_BASE}/notifications`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -700,7 +718,7 @@ export async function markNotificationReadApi(
   id: string,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   try {
-    const res = await fetch(`${API_BASE}/notifications/${id}/read`, { method: 'POST' });
+    const res = await apiFetch(`${API_BASE}/notifications/${id}/read`, { method: 'POST' });
     if (!res.ok) return { ok: false, error: `API returned HTTP ${res.status}.` };
     return { ok: true };
   } catch {
@@ -712,7 +730,7 @@ export async function markAllNotificationsReadApi(): Promise<
   { ok: true } | { ok: false; error: string }
 > {
   try {
-    const res = await fetch(`${API_BASE}/notifications/read-all`, { method: 'POST' });
+    const res = await apiFetch(`${API_BASE}/notifications/read-all`, { method: 'POST' });
     if (!res.ok) return { ok: false, error: `API returned HTTP ${res.status}.` };
     return { ok: true };
   } catch {
@@ -731,7 +749,7 @@ export async function queryAssistantApi(
   question: string,
 ): Promise<{ ok: true; data: AssistantQueryResponseView } | { ok: false; error: string }> {
   try {
-    const res = await fetch(`${API_BASE}/assistant/query`, {
+    const res = await apiFetch(`${API_BASE}/assistant/query`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ question }),
@@ -774,7 +792,7 @@ export async function runOcrReviewApi(payload: {
   confidenceThreshold: number;
 }): Promise<{ ok: true; data: OcrReviewResponseView } | { ok: false; error: string }> {
   try {
-    const res = await fetch(`${API_BASE}/documents/ocr-review`, {
+    const res = await apiFetch(`${API_BASE}/documents/ocr-review`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -806,7 +824,7 @@ export async function fetchDocuments(): Promise<
   { ok: true; data: PaginatedResponse<DocumentMetaView> } | { ok: false; error: string }
 > {
   try {
-    const res = await fetch(`${API_BASE}/documents?limit=25`, { cache: 'no-store' });
+    const res = await apiFetch(`${API_BASE}/documents?limit=25`, { cache: 'no-store' });
     if (!res.ok) {
       const err = await res.json().catch(() => null);
       return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
@@ -827,7 +845,7 @@ export async function requestUploadUrlApi(payload: {
   | { ok: false; error: string }
 > {
   try {
-    const res = await fetch(`${API_BASE}/documents/upload-url`, {
+    const res = await apiFetch(`${API_BASE}/documents/upload-url`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -854,7 +872,7 @@ export async function fetchDownloadUrlApi(
   documentId: string,
 ): Promise<{ ok: true; downloadUrl: string; expiresInSec: number } | { ok: false; error: string }> {
   try {
-    const res = await fetch(`${API_BASE}/documents/${documentId}/download-url`, {
+    const res = await apiFetch(`${API_BASE}/documents/${documentId}/download-url`, {
       cache: 'no-store',
     });
     if (!res.ok) {
@@ -872,7 +890,7 @@ export async function fetchDepartments(): Promise<
   { ok: true; data: DepartmentDto[] } | { ok: false; error: string }
 > {
   try {
-    const res = await fetch(`${API_BASE}/academics/departments`, { cache: 'no-store' });
+    const res = await apiFetch(`${API_BASE}/academics/departments`, { cache: 'no-store' });
     if (!res.ok) return { ok: false, error: `API returned HTTP ${res.status}.` };
     return { ok: true, data: (await res.json()) as DepartmentDto[] };
   } catch {
@@ -894,7 +912,7 @@ export async function fetchStaff(params: {
     if (params.department) url.searchParams.set('department', params.department);
     if (params.cursor) url.searchParams.set('cursor', params.cursor);
     url.searchParams.set('limit', String(params.limit ?? 30));
-    const res = await fetch(url.toString(), { cache: 'no-store' });
+    const res = await apiFetch(url.toString(), { cache: 'no-store' });
     if (!res.ok) {
       const err = await res.json().catch(() => null);
       return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
@@ -916,7 +934,7 @@ export async function createStaffApi(payload: {
   designation: string;
 }): Promise<{ ok: true; data: StaffProfileDto } | { ok: false; error: string }> {
   try {
-    const res = await fetch(`${API_BASE}/staff`, {
+    const res = await apiFetch(`${API_BASE}/staff`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -935,7 +953,7 @@ export async function fetchTimetable(): Promise<
   { ok: true; data: TimetableSlotDto[] } | { ok: false; error: string }
 > {
   try {
-    const res = await fetch(`${API_BASE}/staff/timetable`, { cache: 'no-store' });
+    const res = await apiFetch(`${API_BASE}/staff/timetable`, { cache: 'no-store' });
     if (!res.ok) return { ok: false, error: `API returned HTTP ${res.status}.` };
     return { ok: true, data: (await res.json()) as TimetableSlotDto[] };
   } catch {
@@ -947,7 +965,7 @@ export async function fetchLeaveRequests(): Promise<
   { ok: true; data: LeaveRequestDto[] } | { ok: false; error: string }
 > {
   try {
-    const res = await fetch(`${API_BASE}/staff/leave-requests`, { cache: 'no-store' });
+    const res = await apiFetch(`${API_BASE}/staff/leave-requests`, { cache: 'no-store' });
     if (!res.ok) return { ok: false, error: `API returned HTTP ${res.status}.` };
     return { ok: true, data: (await res.json()) as LeaveRequestDto[] };
   } catch {
@@ -962,7 +980,7 @@ export async function createLeaveRequestApi(payload: {
   reason: string;
 }): Promise<{ ok: true; data: LeaveRequestDto } | { ok: false; error: string }> {
   try {
-    const res = await fetch(`${API_BASE}/staff/leave-requests`, {
+    const res = await apiFetch(`${API_BASE}/staff/leave-requests`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),

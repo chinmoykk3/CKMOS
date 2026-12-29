@@ -14,9 +14,11 @@ import { StatCard } from '@/components/StatCard';
 import {
   fetchInvoices,
   fetchNotifications,
+  fetchStudentById,
   fetchStudents,
   fetchTimetable,
 } from '@/lib/api';
+import { useAuth } from '@/lib/auth';
 
 const DAY_LABELS: Record<number, string> = {
   1: 'Mon',
@@ -28,6 +30,7 @@ const DAY_LABELS: Record<number, string> = {
 };
 
 export default function StudentPortalPage() {
+  const { session, hydrated } = useAuth();
   const [students, setStudents] = useState<StudentSummaryDto[]>([]);
   const [selectedId, setSelectedId] = useState('');
   const [invoices, setInvoices] = useState<FeeInvoiceDto[]>([]);
@@ -36,17 +39,30 @@ export default function StudentPortalPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const isStudentAccount = session?.portal === 'student';
+
   useEffect(() => {
+    if (!hydrated || !session) return;
     let active = true;
+
+    const studentLoad =
+      session.portal === 'student' && session.user.studentId
+        ? fetchStudentById(session.user.studentId).then((res) =>
+            res.ok ? ({ ok: true as const, list: [res.data] }) : ({ ok: false as const, error: res.error }),
+          )
+        : fetchStudents({ limit: 25 }).then((res) =>
+            res.ok ? ({ ok: true as const, list: res.data.data }) : ({ ok: false as const, error: res.error }),
+          );
+
     void Promise.all([
-      fetchStudents({ limit: 25 }),
+      studentLoad,
       fetchTimetable(),
       fetchNotifications({ limit: 5 }),
     ]).then(([sRes, tRes, nRes]) => {
       if (!active) return;
-      if (sRes.ok && sRes.data.data.length > 0) {
-        setStudents(sRes.data.data);
-        setSelectedId(sRes.data.data[0].id);
+      if (sRes.ok && sRes.list.length > 0) {
+        setStudents(sRes.list);
+        setSelectedId(sRes.list[0].id);
       } else if (!sRes.ok) {
         setError(sRes.error);
       }
@@ -57,7 +73,7 @@ export default function StudentPortalPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [hydrated, session]);
 
   useEffect(() => {
     if (!selectedId) return;
@@ -90,7 +106,7 @@ export default function StudentPortalPage() {
           <div className="ck-hero-meta">
             <span className="ck-label">Student Portal · Personal View</span>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-              {students.length > 0 && (
+              {!isStudentAccount && students.length > 0 && (
                 <select
                   className="ck-select"
                   aria-label="Preview as student"

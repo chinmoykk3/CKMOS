@@ -1,47 +1,89 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
-
-type NavRole = 'SUPER_ADMIN' | 'FACULTY' | 'STUDENT';
+import { usePathname, useRouter } from 'next/navigation';
+import {
+  canAccessRoute,
+  PORTAL_HOME,
+  type PortalKind,
+  useAuth,
+} from '@/lib/auth';
 
 interface NavItem {
   href: string;
   label: string;
   mobileLabel: string;
-  roles: NavRole[];
+  portals: PortalKind[];
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { href: '/', label: 'Overview', mobileLabel: 'Home', roles: ['SUPER_ADMIN'] },
-  { href: '/faculty', label: 'Faculty', mobileLabel: 'Staff', roles: ['SUPER_ADMIN', 'FACULTY'] },
-  { href: '/portal', label: 'Student Portal', mobileLabel: 'Portal', roles: ['SUPER_ADMIN', 'STUDENT'] },
-  { href: '/students', label: 'Students', mobileLabel: 'Students', roles: ['SUPER_ADMIN', 'FACULTY'] },
-  { href: '/attendance', label: 'Attendance', mobileLabel: 'Attend', roles: ['SUPER_ADMIN', 'FACULTY'] },
-  { href: '/examinations', label: 'Examinations', mobileLabel: 'Exams', roles: ['SUPER_ADMIN', 'FACULTY'] },
-  { href: '/finance', label: 'Finance', mobileLabel: 'Fees', roles: ['SUPER_ADMIN'] },
-  { href: '/reports', label: 'Reports', mobileLabel: 'Reports', roles: ['SUPER_ADMIN', 'FACULTY'] },
-  { href: '/workflows', label: 'Workflow Studio', mobileLabel: 'Flows', roles: ['SUPER_ADMIN'] },
-  { href: '/approvals', label: 'Approvals', mobileLabel: 'Inbox', roles: ['SUPER_ADMIN', 'FACULTY'] },
-  { href: '/notifications', label: 'Notifications', mobileLabel: 'Alerts', roles: ['SUPER_ADMIN', 'FACULTY', 'STUDENT'] },
-  { href: '/assistant', label: 'Assistant', mobileLabel: 'Ask', roles: ['SUPER_ADMIN', 'FACULTY', 'STUDENT'] },
-  { href: '/documents', label: 'OCR Review', mobileLabel: 'Docs', roles: ['SUPER_ADMIN'] },
-  { href: '/webhooks', label: 'Webhooks', mobileLabel: 'Hooks', roles: ['SUPER_ADMIN'] },
-  { href: '/audit', label: 'Audit Log', mobileLabel: 'Audit', roles: ['SUPER_ADMIN'] },
+  { href: '/', label: 'Overview', mobileLabel: 'Home', portals: ['admin'] },
+  { href: '/faculty', label: 'Faculty', mobileLabel: 'Staff', portals: ['admin', 'faculty'] },
+  { href: '/portal', label: 'My Portal', mobileLabel: 'Portal', portals: ['student'] },
+  { href: '/students', label: 'Students', mobileLabel: 'Students', portals: ['admin', 'faculty'] },
+  { href: '/attendance', label: 'Attendance', mobileLabel: 'Attend', portals: ['admin', 'faculty'] },
+  { href: '/examinations', label: 'Examinations', mobileLabel: 'Exams', portals: ['admin', 'faculty'] },
+  { href: '/finance', label: 'Finance', mobileLabel: 'Fees', portals: ['admin'] },
+  { href: '/reports', label: 'Reports', mobileLabel: 'Reports', portals: ['admin', 'faculty'] },
+  { href: '/workflows', label: 'Workflow Studio', mobileLabel: 'Flows', portals: ['admin'] },
+  { href: '/approvals', label: 'Approvals', mobileLabel: 'Inbox', portals: ['admin', 'faculty'] },
+  { href: '/notifications', label: 'Notifications', mobileLabel: 'Alerts', portals: ['admin', 'faculty', 'student'] },
+  { href: '/assistant', label: 'Assistant', mobileLabel: 'Ask', portals: ['admin', 'faculty', 'student'] },
+  { href: '/documents', label: 'OCR Review', mobileLabel: 'Docs', portals: ['admin'] },
+  { href: '/webhooks', label: 'Webhooks', mobileLabel: 'Hooks', portals: ['admin'] },
+  { href: '/audit', label: 'Audit Log', mobileLabel: 'Audit', portals: ['admin'] },
 ];
 
-const ROLE_LABELS: Record<NavRole, string> = {
-  SUPER_ADMIN: 'Admin',
-  FACULTY: 'Teacher',
-  STUDENT: 'Student',
+const PORTAL_BADGE: Record<PortalKind, { label: string; bg: string; ink: string }> = {
+  admin: { label: 'ADMIN', bg: 'var(--ink)', ink: 'var(--white)' },
+  faculty: { label: 'FACULTY', bg: 'var(--mint)', ink: 'var(--ink)' },
+  student: { label: 'STUDENT', bg: 'var(--yellow)', ink: 'var(--ink)' },
 };
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const [viewRole, setViewRole] = useState<NavRole>('SUPER_ADMIN');
+  const router = useRouter();
+  const { session, hydrated, clearSession } = useAuth();
 
-  const visibleItems = NAV_ITEMS.filter((item) => item.roles.includes(viewRole));
+  useEffect(() => {
+    if (hydrated && !session) {
+      router.replace('/login');
+    }
+  }, [hydrated, session, router]);
+
+  function handleLogout() {
+    clearSession();
+    router.replace('/login');
+  }
+
+  if (!hydrated || !session) {
+    return (
+      <main
+        style={{
+          minHeight: '100vh',
+          display: 'grid',
+          placeItems: 'center',
+          padding: 24,
+        }}
+      >
+        <div className="ck-card" style={{ width: '100%', maxWidth: 380, textAlign: 'center', gap: 12 }}>
+          <div className="ck-label">CKMOS University ERP</div>
+          <p className="ck-card-context" style={{ margin: 0 }}>
+            Checking your session…
+          </p>
+          <Link href="/login" className="ck-btn ck-btn-secondary">
+            Go to sign in
+          </Link>
+        </div>
+      </main>
+    );
+  }
+
+  const portal = session.portal;
+  const badge = PORTAL_BADGE[portal];
+  const visibleItems = NAV_ITEMS.filter((item) => item.portals.includes(portal));
+  const allowed = canAccessRoute(portal, pathname);
 
   return (
     <div className="ck-shell">
@@ -69,36 +111,99 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </nav>
 
         <div className="ck-sidebar-footer" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <div className="ck-label" style={{ opacity: 0.7 }}>Preview Nav Role</div>
-          <select
-            className="ck-select"
-            aria-label="Preview navigation role"
-            value={viewRole}
-            onChange={(e) => setViewRole(e.target.value as NavRole)}
-            style={{ width: '100%', padding: '6px 10px', fontSize: '0.75rem' }}
-          >
-            {(Object.keys(ROLE_LABELS) as NavRole[]).map((role) => (
-              <option key={role} value={role}>
-                {ROLE_LABELS[role]}
-              </option>
-            ))}
-          </select>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span>@ckmos-demo</span>
-            <Link href="/login" style={{ textDecoration: 'underline', textUnderlineOffset: 2 }}>
-              Sign in
-            </Link>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+            <span
+              className="ck-label"
+              style={{
+                background: badge.bg,
+                color: badge.ink,
+                padding: '3px 8px',
+                borderRadius: 999,
+                fontSize: '0.62rem',
+              }}
+            >
+              {badge.label}
+            </span>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="ck-meta"
+              style={{
+                background: 'none',
+                border: 'none',
+                padding: 0,
+                cursor: 'pointer',
+                textDecoration: 'underline',
+                textUnderlineOffset: 2,
+                fontSize: '0.72rem',
+                color: 'var(--ink)',
+              }}
+            >
+              Sign out
+            </button>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+            <span style={{ fontWeight: 600, fontSize: '0.8rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              {session.user.displayName}
+            </span>
+            <span className="ck-meta" style={{ fontSize: '0.7rem', opacity: 0.72, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              {session.user.email}
+            </span>
           </div>
         </div>
       </aside>
 
       <div className="ck-main">
         <header className="ck-topbar">
-          <div className="ck-label">CKMOS University ERP</div>
-          <div className="ck-meta">Dedicated / Group · INR (₹)</div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <span className="ck-label">CKMOS University ERP</span>
+            <span
+              className="ck-label"
+              style={{
+                background: badge.bg,
+                color: badge.ink,
+                padding: '2px 8px',
+                borderRadius: 999,
+                fontSize: '0.6rem',
+              }}
+            >
+              {badge.label}
+            </span>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <span className="ck-meta">@{session.tenantSlug} · INR (₹)</span>
+          </div>
         </header>
 
-        <main style={{ flex: 1 }}>{children}</main>
+        <main style={{ flex: 1 }}>
+          {allowed ? (
+            children
+          ) : (
+            <div className="ck-bento-wrap">
+              <section className="ck-card" style={{ maxWidth: 540, gap: 14 }}>
+                <span className="ck-label">Access Restricted</span>
+                <h1 className="ck-headline" style={{ margin: 0, fontSize: '2rem' }}>
+                  Not available for {badge.label.toLowerCase()} accounts.
+                </h1>
+                <p className="ck-card-context" style={{ margin: 0 }}>
+                  You are signed in as <strong>{session.user.displayName}</strong> ({badge.label}). This page requires higher institutional permissions and is blocked by the API as well.
+                </p>
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                  <Link href={PORTAL_HOME[portal]} className="ck-btn ck-btn-primary">
+                    Return to my workspace
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    className="ck-btn ck-btn-secondary"
+                  >
+                    Switch account
+                  </button>
+                </div>
+              </section>
+            </div>
+          )}
+        </main>
 
         <nav className="ck-mobile-nav" aria-label="Mobile navigation">
           {visibleItems.map((item) => {

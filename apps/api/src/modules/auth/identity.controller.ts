@@ -19,6 +19,7 @@ export class IdentityController {
         id: actor.userId,
         email: actor.email,
         displayName: actor.displayName,
+        studentId: actor.studentId,
       },
       tenantId: actor.tenantId,
       roles: actor.roles,

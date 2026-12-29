@@ -7,7 +7,8 @@ import type {
   PaginatedResponse,
   VerifyPaymentResultDto,
 } from '@ckmos/shared-types';
-import { RequirePermissions } from '../auth/auth.decorators';
+import { CurrentActor, RequirePermissions } from '../auth/auth.decorators';
+import type { AuthActor } from '../auth/rbac.policy';
 import {
   BulkGenerateInvoicesDto,
   ListInvoicesQueryDto,
@@ -23,8 +24,15 @@ export class FinanceController {
 
   @Get('invoices')
   @RequirePermissions('finance:read')
-  listInvoices(@Query() query: ListInvoicesQueryDto): Promise<PaginatedResponse<FeeInvoiceDto>> {
-    return this.finance.listInvoices(query);
+  listInvoices(
+    @Query() query: ListInvoicesQueryDto,
+    @CurrentActor() actor: AuthActor | undefined,
+  ): Promise<PaginatedResponse<FeeInvoiceDto>> {
+    const scopedQuery =
+      actor && actor.roles.length === 1 && actor.roles[0] === 'STUDENT' && actor.studentId
+        ? { ...query, studentId: actor.studentId }
+        : query;
+    return this.finance.listInvoices(scopedQuery);
   }
 
   @Post('invoices/bulk-generate')

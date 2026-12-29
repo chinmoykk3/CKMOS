@@ -15,6 +15,7 @@ import { TenantService } from '../tenancy/tenant.service';
 import { IS_PUBLIC_KEY, REQUIRED_PERMISSIONS_KEY } from './auth.decorators';
 import { verifyRs256JwtWithJwks } from './jwt-verifier';
 import { type AuthActor, type CkmosPermission, hasAllPermissions } from './rbac.policy';
+import { isPortalSessionToken, verifyPortalSessionToken } from './session-token';
 
 interface CachedJwks {
   keys: Array<JsonWebKey & { kid?: string }>;
@@ -72,6 +73,48 @@ export class AuthGuard implements CanActivate {
 
     // Strict fail-closed in production: dev-bypass is never honored in NODE_ENV=production.
     if (!isProd && authMode === 'dev-bypass') {
+      const devAuthHeader = req.header('authorization') || '';
+      const devToken = devAuthHeader.startsWith('Bearer ') ? devAuthHeader.slice(7).trim() : '';
+
+      // When a portal session token is presented, verify signature and STRICTLY enforce RBAC permissions.
+      if (devToken) {
+        if (!isPortalSessionToken(devToken)) {
+          throw new UnauthorizedException({
+            code: 'INVALID_SESSION_TOKEN',
+            message: 'Unrecognized session token. Please sign in again.',
+          });
+        }
+        const secret =
+          this.config.get<string>('AUTH_SESSION_SECRET') ||
+          this.config.get<string>('WEBHOOK_SECRET_KEY') ||
+          'ckmos-dev-only-session-secret-change-me';
+        const verified = verifyPortalSessionToken(devToken, secret);
+        if (!verified.ok) {
+          throw new UnauthorizedException({
+            code: 'INVALID_SESSION_TOKEN',
+            message: verified.reason,
+          });
+        }
+        const actor: AuthActor = {
+          userId: verified.claims.sub,
+          oidcSubject: `portal:${verified.claims.portal}`,
+          email: verified.claims.email,
+          displayName: verified.claims.displayName,
+          tenantId: verified.claims.tenantId,
+          roles: verified.claims.roles,
+          scopes: verified.claims.scopes,
+          studentId: verified.claims.studentId,
+        };
+        if (required.length > 0 && !hasAllPermissions(actor, required)) {
+          throw new ForbiddenException({
+            code: 'INSUFFICIENT_PERMISSIONS',
+            message: 'Your role does not have permission to access this resource.',
+          });
+        }
+        req.actor = actor;
+        return true;
+      }
+
       const tenantSlug =
         typeof req.query?.tenant === 'string' ? req.query.tenant : undefined;
       let tenantId = 'dev-tenant';

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, ForbiddenException, Get, Param, Post, Query, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiQuery, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import type {
@@ -6,7 +6,8 @@ import type {
   PaginatedResponse,
   StudentSummaryDto,
 } from '@ckmos/shared-types';
-import { RequirePermissions } from '../auth/auth.decorators';
+import { CurrentActor, RequirePermissions } from '../auth/auth.decorators';
+import type { AuthActor } from '../auth/rbac.policy';
 import {
   BulkImportStudentsDto,
   CreateStudentDto,
@@ -22,7 +23,16 @@ export class StudentsController {
 
   @Get()
   @RequirePermissions('student:read')
-  list(@Query() query: ListStudentsQueryDto): Promise<PaginatedResponse<StudentSummaryDto>> {
+  list(
+    @Query() query: ListStudentsQueryDto,
+    @CurrentActor() actor: AuthActor | undefined,
+  ): Promise<PaginatedResponse<StudentSummaryDto>> {
+    if (actor && actor.roles.length === 1 && actor.roles[0] === 'STUDENT') {
+      throw new ForbiddenException({
+        code: 'STUDENT_DIRECTORY_RESTRICTED',
+        message: 'Students cannot browse the full student directory. Use your personal portal.',
+      });
+    }
     return this.students.list(query);
   }
 
@@ -30,8 +40,20 @@ export class StudentsController {
   @RequirePermissions('student:read')
   getById(
     @Param('id') id: string,
+    @CurrentActor() actor: AuthActor | undefined,
     @Query('tenant') tenant?: string,
   ): Promise<StudentSummaryDto> {
+    if (
+      actor &&
+      actor.roles.length === 1 &&
+      actor.roles[0] === 'STUDENT' &&
+      actor.studentId !== id
+    ) {
+      throw new ForbiddenException({
+        code: 'STUDENT_SELF_ONLY',
+        message: 'Students can only view their own profile record.',
+      });
+    }
     return this.students.getById(id, tenant);
   }
 
