@@ -1,5 +1,6 @@
 import type {
   BulkInvoiceResultDto,
+  BulkStudentImportResultDto,
   CreateWebhookSubscriptionResponse,
   FeeInvoiceDto,
   OverviewSummaryDto,
@@ -70,6 +71,28 @@ export async function fetchStudents(params: {
       error:
         'Could not reach CKMOS API at localhost:4000. Start the API and PostgreSQL to browse student records.',
     };
+  }
+}
+
+export async function bulkImportStudentsApi(payload: {
+  csvContent: string;
+  dryRun: boolean;
+}): Promise<
+  { ok: true; data: BulkStudentImportResultDto } | { ok: false; error: string }
+> {
+  try {
+    const res = await fetch(`${API_BASE}/students/bulk-import`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true, data: (await res.json()) as BulkStudentImportResultDto };
+  } catch {
+    return { ok: false, error: 'Network error while running bulk student import.' };
   }
 }
 

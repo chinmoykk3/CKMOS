@@ -1,12 +1,21 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import type { StudentSummaryDto } from '@ckmos/shared-types';
+import type {
+  BulkStudentImportResultDto,
+  StudentSummaryDto,
+} from '@ckmos/shared-types';
 import { AppShell } from '@/components/AppShell';
 import { Button } from '@/components/Button';
-import { fetchStudents } from '@/lib/api';
+import { bulkImportStudentsApi, fetchStudents } from '@/lib/api';
 
 const DEPARTMENTS = ['', 'CSE', 'ECE', 'ME', 'MBA', 'BBA'];
+
+const SAMPLE_CSV = [
+  'registrationNumber,fullName,email,departmentCode,programmeCode,semester',
+  'CKM26-CSE-2001,Ananya Iyer,ananya.iyer@example.edu,CSE,BTECH-CSE,1',
+  'CKM26-ECE-2002,Rohan Kulkarni,rohan.kulkarni@example.edu,ECE,BTECH-ECE,3',
+].join('\n');
 
 export default function StudentsPage() {
   const [items, setItems] = useState<StudentSummaryDto[]>([]);
@@ -17,6 +26,14 @@ export default function StudentsPage() {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Bulk import state
+  const [showImport, setShowImport] = useState(false);
+  const [csvContent, setCsvContent] = useState('');
+  const [importResult, setImportResult] = useState<BulkStudentImportResultDto | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [importError, setImportError] = useState<string | null>(null);
+  const [importFeedback, setImportFeedback] = useState<string | null>(null);
 
   const loadPage = useCallback(
     async (opts: { reset: boolean; cursor?: string | null }) => {
@@ -57,18 +74,207 @@ export default function StudentsPage() {
     return () => clearTimeout(timer);
   }, [loadPage]);
 
+  async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const text = await file.text();
+    setCsvContent(text);
+    setImportResult(null);
+    setImportError(null);
+    setImportFeedback(null);
+  }
+
+  function handleDownloadTemplate() {
+    const blob = new Blob([SAMPLE_CSV], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'ckmos-students-template.csv';
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
+  async function runImport(dryRun: boolean) {
+    if (!csvContent.trim()) {
+      setImportError('Upload a .csv file or paste CSV rows before running validation.');
+      return;
+    }
+    setImporting(true);
+    setImportError(null);
+    setImportFeedback(null);
+
+    const res = await bulkImportStudentsApi({ csvContent, dryRun });
+    if (res.ok) {
+      setImportResult(res.data);
+      if (!dryRun) {
+        setImportFeedback(
+          `Imported ${res.data.createdCount} student(s). Skipped ${res.data.skippedDuplicateCount} duplicate(s).`,
+        );
+        await loadPage({ reset: true });
+      }
+    } else {
+      setImportError(res.error);
+    }
+    setImporting(false);
+  }
+
   return (
     <AppShell>
       <div className="ck-workspace-wrap">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', flexWrap: 'wrap', gap: 12, marginBottom: 16 }}>
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: 12,
+            marginBottom: 16,
+          }}
+        >
           <div>
             <div className="ck-label">People · Cursor Paginated</div>
             <h1 style={{ margin: '4px 0 0', fontSize: '1.75rem', letterSpacing: '-0.02em' }}>
               Student directory
             </h1>
           </div>
-          <span className="ck-meta">Showing {items.length} loaded record(s)</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <span className="ck-meta">Showing {items.length} loaded record(s)</span>
+            <Button
+              variant={showImport ? 'secondary' : 'primary'}
+              onClick={() => setShowImport((prev) => !prev)}
+            >
+              {showImport ? 'Hide CSV import' : 'Import CSV'}
+            </Button>
+          </div>
         </div>
+
+        {showImport && (
+          <section className="ck-card ck-card-compact" style={{ marginBottom: 18 }}>
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: 8,
+              }}
+            >
+              <div className="ck-label">Bulk CSV Import (Dry-Run First · Up to 5,000 Rows)</div>
+              <Button variant="secondary" onClick={handleDownloadTemplate}>
+                Download template
+              </Button>
+            </div>
+
+            <div className="ck-filter-bar" style={{ marginBottom: 8 }}>
+              <input
+                type="file"
+                accept=".csv,text/csv"
+                aria-label="Upload student CSV file"
+                onChange={(e) => void handleFileChange(e)}
+                className="ck-meta"
+              />
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setCsvContent(SAMPLE_CSV);
+                  setImportResult(null);
+                  setImportError(null);
+                }}
+              >
+                Load sample CSV
+              </Button>
+            </div>
+
+            <textarea
+              rows={5}
+              value={csvContent}
+              onChange={(e) => {
+                setCsvContent(e.target.value);
+                setImportResult(null);
+              }}
+              placeholder="registrationNumber,fullName,email,departmentCode,programmeCode,semester"
+              aria-label="CSV content"
+              className="ck-mono-id"
+              style={{
+                width: '100%',
+                border: 'var(--border)',
+                borderRadius: 12,
+                padding: 12,
+                background: 'var(--ivory)',
+                color: 'var(--ink)',
+                resize: 'vertical',
+              }}
+            />
+
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+              <Button
+                variant="secondary"
+                disabled={importing}
+                onClick={() => void runImport(true)}
+              >
+                {importing ? 'Validating…' : 'Preview dry run'}
+              </Button>
+              {importResult && importResult.dryRun && importResult.validCount > 0 && (
+                <Button
+                  variant="primary"
+                  disabled={importing}
+                  onClick={() => void runImport(false)}
+                >
+                  Import {importResult.validCount} valid student(s)
+                </Button>
+              )}
+            </div>
+
+            {importFeedback && (
+              <div className="ck-notice" style={{ background: 'var(--mint)', marginBottom: 0 }} role="status">
+                <span>{importFeedback}</span>
+              </div>
+            )}
+
+            {importError && (
+              <div className="ck-notice ck-notice-warn" style={{ marginBottom: 0 }} role="alert">
+                <span>{importError}</span>
+              </div>
+            )}
+
+            {importResult && (
+              <div>
+                <div className="ck-meta" style={{ marginBottom: 8 }}>
+                  {importResult.dryRun ? 'Dry-run summary:' : 'Import complete:'}{' '}
+                  {importResult.totalRows} row(s) · {importResult.validCount} valid ·{' '}
+                  {importResult.skippedDuplicateCount} duplicate(s) · {importResult.errorCount} error(s)
+                </div>
+
+                {importResult.errors.length > 0 && (
+                  <div className="ck-table-wrap">
+                    <table className="ck-table">
+                      <thead>
+                        <tr>
+                          <th className="num">Row</th>
+                          <th>Reg ID</th>
+                          <th>Code</th>
+                          <th>Message</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {importResult.errors.map((err, i) => (
+                          <tr key={`${err.rowNumber}-${err.code}-${i}`}>
+                            <td className="num">{err.rowNumber}</td>
+                            <td className="ck-mono-id">{err.registrationNumber ?? '—'}</td>
+                            <td>
+                              <span className="ck-badge ck-badge-yellow">{err.code}</span>
+                            </td>
+                            <td>{err.message}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+        )}
 
         <div className="ck-filter-bar">
           <input
