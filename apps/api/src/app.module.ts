@@ -32,6 +32,7 @@ import { AssistantController } from './modules/assistant/assistant.controller';
 import { DocumentsController } from './modules/documents/documents.controller';
 import { StaffController } from './modules/staff/staff.controller';
 import { StaffService } from './modules/staff/staff.service';
+import { ReportsController } from './modules/reports/reports.controller';
 
 @Module({
   imports: [
@@ -57,6 +58,7 @@ import { StaffService } from './modules/staff/staff.service';
     AssistantController,
     DocumentsController,
     StaffController,
+    ReportsController,
   ],
   providers: [
     {

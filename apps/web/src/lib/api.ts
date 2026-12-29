@@ -792,6 +792,82 @@ export async function runOcrReviewApi(payload: {
   }
 }
 
+export interface DocumentMetaView {
+  id: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  classification: string;
+  scanStatus: string;
+  createdAt: string;
+}
+
+export async function fetchDocuments(): Promise<
+  { ok: true; data: PaginatedResponse<DocumentMetaView> } | { ok: false; error: string }
+> {
+  try {
+    const res = await fetch(`${API_BASE}/documents?limit=25`, { cache: 'no-store' });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true, data: (await res.json()) as PaginatedResponse<DocumentMetaView> };
+  } catch {
+    return { ok: false, error: 'Could not load document metadata.' };
+  }
+}
+
+export async function requestUploadUrlApi(payload: {
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  classification: string;
+}): Promise<
+  | { ok: true; data: { documentId: string; uploadUrl: string; storageKey: string; expiresInSec: number } }
+  | { ok: false; error: string }
+> {
+  try {
+    const res = await fetch(`${API_BASE}/documents/upload-url`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return {
+      ok: true,
+      data: (await res.json()) as {
+        documentId: string;
+        uploadUrl: string;
+        storageKey: string;
+        expiresInSec: number;
+      },
+    };
+  } catch {
+    return { ok: false, error: 'Network error while requesting upload URL.' };
+  }
+}
+
+export async function fetchDownloadUrlApi(
+  documentId: string,
+): Promise<{ ok: true; downloadUrl: string; expiresInSec: number } | { ok: false; error: string }> {
+  try {
+    const res = await fetch(`${API_BASE}/documents/${documentId}/download-url`, {
+      cache: 'no-store',
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    const body = (await res.json()) as { downloadUrl: string; expiresInSec: number };
+    return { ok: true, downloadUrl: body.downloadUrl, expiresInSec: body.expiresInSec };
+  } catch {
+    return { ok: false, error: 'Network error while requesting download URL.' };
+  }
+}
+
 export async function fetchDepartments(): Promise<
   { ok: true; data: DepartmentDto[] } | { ok: false; error: string }
 > {

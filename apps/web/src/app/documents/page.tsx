@@ -1,9 +1,16 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { AppShell } from '@/components/AppShell';
 import { Button } from '@/components/Button';
-import { runOcrReviewApi, type OcrReviewResponseView } from '@/lib/api';
+import {
+  fetchDocuments,
+  fetchDownloadUrlApi,
+  requestUploadUrlApi,
+  runOcrReviewApi,
+  type DocumentMetaView,
+  type OcrReviewResponseView,
+} from '@/lib/api';
 
 const SAMPLE_EXTRACTED = JSON.stringify(
   {
@@ -33,6 +40,62 @@ export default function DocumentsPage() {
   const [result, setResult] = useState<OcrReviewResponseView | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // S3 / MinIO document metadata state
+  const [docs, setDocs] = useState<DocumentMetaView[]>([]);
+  const [fileName, setFileName] = useState('admission-marksheet.pdf');
+  const [mimeType, setMimeType] = useState('application/pdf');
+  const [sizeBytes, setSizeBytes] = useState('245760');
+  const [classification, setClassification] = useState('CONFIDENTIAL');
+  const [signedNotice, setSignedNotice] = useState<{ label: string; url: string; expiresInSec: number } | null>(null);
+  const [issuingUrl, setIssuingUrl] = useState(false);
+
+  const loadDocs = useCallback(async () => {
+    const res = await fetchDocuments();
+    if (res.ok) setDocs(res.data.data);
+  }, []);
+
+  useEffect(() => {
+    void loadDocs();
+  }, [loadDocs]);
+
+  async function handleRequestUploadUrl(e: React.FormEvent) {
+    e.preventDefault();
+    setIssuingUrl(true);
+    setError(null);
+    setSignedNotice(null);
+    const res = await requestUploadUrlApi({
+      fileName: fileName.trim(),
+      mimeType,
+      sizeBytes: Number(sizeBytes) || 0,
+      classification,
+    });
+    if (res.ok) {
+      setSignedNotice({
+        label: `Presigned PUT URL issued (${res.data.storageKey})`,
+        url: res.data.uploadUrl,
+        expiresInSec: res.data.expiresInSec,
+      });
+      await loadDocs();
+    } else {
+      setError(res.error);
+    }
+    setIssuingUrl(false);
+  }
+
+  async function handleGetDownloadUrl(doc: DocumentMetaView) {
+    setError(null);
+    const res = await fetchDownloadUrlApi(doc.id);
+    if (res.ok) {
+      setSignedNotice({
+        label: `Presigned GET URL for ${doc.fileName}`,
+        url: res.downloadUrl,
+        expiresInSec: res.expiresInSec,
+      });
+    } else {
+      setError(res.error);
+    }
+  }
 
   async function handleRunReview() {
     let extracted: Record<string, { value: string; confidence: number }>;
@@ -98,6 +161,114 @@ export default function DocumentsPage() {
             <span>{error}</span>
           </div>
         )}
+
+        <form onSubmit={handleRequestUploadUrl} className="ck-card ck-card-compact" style={{ marginBottom: 18 }}>
+          <div className="ck-label">Object Storage Documents (S3 / MinIO Presigned URLs)</div>
+          <div className="ck-filter-bar" style={{ marginBottom: docs.length > 0 ? 10 : 0 }}>
+            <input
+              type="text"
+              className="ck-input"
+              aria-label="File name"
+              value={fileName}
+              onChange={(e) => setFileName(e.target.value)}
+              placeholder="marksheet.pdf"
+            />
+            <select
+              className="ck-select"
+              aria-label="MIME type"
+              value={mimeType}
+              onChange={(e) => setMimeType(e.target.value)}
+            >
+              <option value="application/pdf">application/pdf</option>
+              <option value="image/png">image/png</option>
+              <option value="image/jpeg">image/jpeg</option>
+              <option value="image/webp">image/webp</option>
+            </select>
+            <input
+              type="number"
+              className="ck-input"
+              aria-label="File size in bytes"
+              min={1}
+              max={10485760}
+              value={sizeBytes}
+              onChange={(e) => setSizeBytes(e.target.value)}
+              style={{ width: 130 }}
+            />
+            <select
+              className="ck-select"
+              aria-label="Classification"
+              value={classification}
+              onChange={(e) => setClassification(e.target.value)}
+            >
+              <option value="CONFIDENTIAL">CONFIDENTIAL</option>
+              <option value="INTERNAL">INTERNAL</option>
+              <option value="RESTRICTED">RESTRICTED</option>
+              <option value="PUBLIC">PUBLIC</option>
+            </select>
+            <Button type="submit" variant="primary" disabled={issuingUrl}>
+              {issuingUrl ? 'Signing…' : 'Issue upload URL'}
+            </Button>
+          </div>
+
+          {signedNotice && (
+            <div className="ck-notice" style={{ background: 'var(--mint)', marginBottom: 10 }} role="status">
+              <div style={{ minWidth: 0 }}>
+                <strong>{signedNotice.label}</strong> (expires in {signedNotice.expiresInSec}s)
+                <div className="ck-mono-id" style={{ marginTop: 4, wordBreak: 'break-all', fontSize: '0.72rem' }}>
+                  {signedNotice.url}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {docs.length > 0 && (
+            <div className="ck-table-wrap">
+              <table className="ck-table">
+                <thead>
+                  <tr>
+                    <th>File</th>
+                    <th>Type</th>
+                    <th className="num">Size</th>
+                    <th>Class</th>
+                    <th>Scan</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {docs.map((doc) => (
+                    <tr key={doc.id}>
+                      <td className="ck-mono-id">{doc.fileName}</td>
+                      <td className="ck-mono-id">{doc.mimeType}</td>
+                      <td className="num">{Math.round(doc.sizeBytes / 1024)} KB</td>
+                      <td>
+                        <span className="ck-badge">{doc.classification}</span>
+                      </td>
+                      <td>
+                        <span
+                          className={
+                            doc.scanStatus === 'CLEAN'
+                              ? 'ck-badge ck-badge-mint'
+                              : 'ck-badge ck-badge-yellow'
+                          }
+                        >
+                          {doc.scanStatus}
+                        </span>
+                      </td>
+                      <td>
+                        <Button
+                          variant="secondary"
+                          onClick={() => void handleGetDownloadUrl(doc)}
+                        >
+                          Download URL
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </form>
 
         <div className="ck-bento" style={{ marginBottom: 18 }}>
           <section className="ck-card ck-card-compact col-6">

@@ -21,6 +21,7 @@ const NAV_ITEMS: NavItem[] = [
   { href: '/attendance', label: 'Attendance', mobileLabel: 'Attend', roles: ['SUPER_ADMIN', 'FACULTY'] },
   { href: '/examinations', label: 'Examinations', mobileLabel: 'Exams', roles: ['SUPER_ADMIN', 'FACULTY'] },
   { href: '/finance', label: 'Finance', mobileLabel: 'Fees', roles: ['SUPER_ADMIN'] },
+  { href: '/reports', label: 'Reports', mobileLabel: 'Reports', roles: ['SUPER_ADMIN', 'FACULTY'] },
   { href: '/workflows', label: 'Workflow Studio', mobileLabel: 'Flows', roles: ['SUPER_ADMIN'] },
   { href: '/approvals', label: 'Approvals', mobileLabel: 'Inbox', roles: ['SUPER_ADMIN', 'FACULTY'] },
   { href: '/notifications', label: 'Notifications', mobileLabel: 'Alerts', roles: ['SUPER_ADMIN', 'FACULTY', 'STUDENT'] },
