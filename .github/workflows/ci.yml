@@ -1,0 +1,76 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  node-workspace:
+    name: Build, Typecheck & Test (Monorepo)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build shared packages
+        run: |
+          pnpm --filter @ckmos/design-tokens build
+          pnpm --filter @ckmos/shared-types build
+          pnpm --filter @ckmos/workflow-schema build
+
+      - name: Generate Prisma client
+        run: pnpm db:generate
+
+      - name: Build API and Web
+        run: |
+          pnpm --filter @ckmos/api build
+          pnpm --filter @ckmos/web build
+
+      - name: Typecheck workspace
+        run: pnpm typecheck
+
+      - name: Run unit tests
+        run: pnpm test
+
+  ai-service:
+    name: Policy Safety Tests (AI Service)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/ai-service
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Syntax check and run policy unit tests
+        run: |
+          python -m py_compile app/policy.py app/main.py
+          python -m unittest discover -s tests -v
