@@ -10,6 +10,7 @@ import {
   CreateWebhookSubscriptionDto,
   ListWebhookDeliveriesQueryDto,
 } from './dto/webhook.dto';
+import { OutboxDispatcherService, type DispatchSummary } from './outbox-dispatcher.service';
 import { WebhooksService } from './webhooks.service';
 
 @ApiTags('webhooks')
@@ -17,7 +18,10 @@ import { WebhooksService } from './webhooks.service';
 @RequirePermissions('webhook:manage')
 @Controller('webhooks')
 export class WebhooksController {
-  constructor(private readonly webhooks: WebhooksService) {}
+  constructor(
+    private readonly webhooks: WebhooksService,
+    private readonly dispatcher: OutboxDispatcherService,
+  ) {}
 
   @Post('subscriptions')
   @ApiQuery({ name: 'tenant', required: false, description: 'Dev-only tenant slug override' })
@@ -48,5 +52,10 @@ export class WebhooksController {
   @Get('deliveries')
   listDeliveries(@Query() query: ListWebhookDeliveriesQueryDto) {
     return this.webhooks.listDeliveries(query);
+  }
+
+  @Post('dispatch-pending')
+  dispatchPending(): Promise<DispatchSummary> {
+    return this.dispatcher.dispatchPending();
   }
 }

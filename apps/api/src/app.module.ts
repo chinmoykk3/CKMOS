@@ -15,6 +15,7 @@ import { AttendanceController } from './modules/attendance/attendance.controller
 import { AttendanceService } from './modules/attendance/attendance.service';
 import { WebhooksController } from './modules/webhooks/webhooks.controller';
 import { WebhooksService } from './modules/webhooks/webhooks.service';
+import { OutboxDispatcherService } from './modules/webhooks/outbox-dispatcher.service';
 import { FinanceController } from './modules/finance/finance.controller';
 import { FinanceService } from './modules/finance/finance.service';
 
@@ -46,6 +47,7 @@ import { FinanceService } from './modules/finance/finance.service';
     StudentsService,
     AttendanceService,
     WebhooksService,
+    OutboxDispatcherService,
     FinanceService,
   ],
 })
