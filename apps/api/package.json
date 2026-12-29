@@ -8,7 +8,7 @@
     "start": "node dist/main.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "tsc -p tsconfig.json --noEmit",
-    "test": "tsx --test src/common/pagination.spec.ts src/modules/attendance/attendance.calc.spec.ts src/modules/webhooks/webhook-signing.spec.ts src/modules/students/bulk-import.spec.ts src/modules/finance/finance.calc.spec.ts",
+    "test": "tsx --test src/common/pagination.spec.ts src/modules/attendance/attendance.calc.spec.ts src/modules/webhooks/webhook-signing.spec.ts src/modules/students/bulk-import.spec.ts src/modules/finance/finance.calc.spec.ts src/modules/auth/rbac.policy.spec.ts src/modules/auth/jwt-verifier.spec.ts",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:push": "prisma db push",

@@ -1,6 +1,9 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { APP_GUARD } from '@nestjs/core';
 import { PrismaModule } from './prisma/prisma.module';
+import { AuthGuard } from './modules/auth/auth.guard';
+import { IdentityController } from './modules/auth/identity.controller';
 import { HealthController } from './modules/health/health.controller';
 import { TenantService } from './modules/tenancy/tenant.service';
 import { AuditService } from './modules/audit/audit.service';
@@ -25,6 +28,7 @@ import { FinanceService } from './modules/finance/finance.service';
   ],
   controllers: [
     HealthController,
+    IdentityController,
     OverviewController,
     StudentsController,
     AttendanceController,
@@ -32,6 +36,10 @@ import { FinanceService } from './modules/finance/finance.service';
     FinanceController,
   ],
   providers: [
+    {
+      provide: APP_GUARD,
+      useClass: AuthGuard,
+    },
     TenantService,
     AuditService,
     OverviewService,
