@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
 import type {
   BulkStudentImportResultDto,
   StudentSummaryDto,
@@ -346,9 +347,18 @@ export default function StudentsPage() {
                   const lowAttendance = s.attendancePercent !== null && s.attendancePercent < 75;
                   return (
                     <tr key={s.id}>
-                      <td className="ck-mono-id">{s.registrationNumber}</td>
+                      <td className="ck-mono-id">
+                        <Link
+                          href={`/students/${s.id}`}
+                          style={{ textDecoration: 'underline', textUnderlineOffset: 3 }}
+                        >
+                          {s.registrationNumber}
+                        </Link>
+                      </td>
                       <td>
-                        <div style={{ fontWeight: 600 }}>{s.fullName}</div>
+                        <Link href={`/students/${s.id}`} style={{ fontWeight: 600 }}>
+                          {s.fullName}
+                        </Link>
                         <div className="ck-meta" style={{ opacity: 0.72 }}>{s.email}</div>
                       </td>
                       <td>

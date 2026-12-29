@@ -1,0 +1,187 @@
+'use client';
+
+import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { useParams } from 'next/navigation';
+import { formatMinorUnits } from '@ckmos/design-tokens';
+import type { FeeInvoiceDto, StudentSummaryDto } from '@ckmos/shared-types';
+import { AppShell } from '@/components/AppShell';
+import { StatCard } from '@/components/StatCard';
+import { fetchInvoices, fetchStudentById } from '@/lib/api';
+
+export default function StudentProfilePage() {
+  const params = useParams<{ id: string }>();
+  const studentId = typeof params?.id === 'string' ? params.id : '';
+
+  const [student, setStudent] = useState<StudentSummaryDto | null>(null);
+  const [invoices, setInvoices] = useState<FeeInvoiceDto[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!studentId) return;
+    let active = true;
+    setLoading(true);
+    setError(null);
+
+    void Promise.all([
+      fetchStudentById(studentId),
+      fetchInvoices({ studentId, limit: 50 }),
+    ]).then(([studentRes, invRes]) => {
+      if (!active) return;
+      if (studentRes.ok) {
+        setStudent(studentRes.data);
+      } else {
+        setError(studentRes.error);
+      }
+      if (invRes.ok) {
+        setInvoices(invRes.data.data);
+      }
+      setLoading(false);
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [studentId]);
+
+  const totalBalancePaise = invoices.reduce(
+    (sum, inv) => sum + BigInt(inv.balancePaise || '0'),
+    0n,
+  );
+  const currency = invoices[0]?.currency ?? 'INR';
+  const lowAttendance =
+    student?.attendancePercent !== null &&
+    student?.attendancePercent !== undefined &&
+    student.attendancePercent < 75;
+
+  return (
+    <AppShell>
+      <div className="ck-bento-wrap">
+        <div style={{ marginBottom: 16 }}>
+          <Link href="/students" className="ck-meta" style={{ textDecoration: 'underline', textUnderlineOffset: 3 }}>
+            ← Back to student directory
+          </Link>
+        </div>
+
+        {error && (
+          <div className="ck-notice ck-notice-warn" role="alert">
+            <span>{error}</span>
+          </div>
+        )}
+
+        {loading ? (
+          <div className="ck-bento">
+            <div className="ck-skeleton col-12" style={{ height: 96 }} />
+            <div className="ck-skeleton col-4" style={{ height: 150 }} />
+            <div className="ck-skeleton col-4" style={{ height: 150 }} />
+            <div className="ck-skeleton col-4" style={{ height: 150 }} />
+          </div>
+        ) : student ? (
+          <>
+            <div className="ck-hero-header">
+              <div className="ck-hero-meta">
+                <span className="ck-label">
+                  Student Profile · {student.departmentCode} · {student.programmeCode}
+                </span>
+                <span className="ck-badge">{student.status}</span>
+              </div>
+              <h1 className="ck-headline" style={{ margin: 0 }}>
+                {student.fullName}
+              </h1>
+              <div className="ck-meta" style={{ opacity: 0.78 }}>
+                {student.registrationNumber} · {student.email}
+              </div>
+            </div>
+
+            <div className="ck-bento" style={{ marginBottom: 24 }}>
+              <StatCard
+                className="col-4"
+                variant={lowAttendance ? 'yellow' : 'mint'}
+                label="Attendance"
+                value={
+                  student.attendancePercent !== null
+                    ? `${student.attendancePercent.toFixed(1)}%`
+                    : '—'
+                }
+                context={
+                  lowAttendance
+                    ? 'Below the 75% institution threshold.'
+                    : 'On track with institution attendance policy.'
+                }
+              />
+
+              <StatCard
+                className="col-4"
+                variant="dark"
+                label="Fee Balance"
+                value={formatMinorUnits(totalBalancePaise, currency)}
+                context={`${invoices.length} invoice(s) on record · integer minor units`}
+              />
+
+              <StatCard
+                className="col-4"
+                variant="white"
+                label="Semester"
+                value={String(student.semester)}
+                context={`${student.departmentName} (${student.programmeCode})`}
+              />
+            </div>
+
+            <div className="ck-label" style={{ marginBottom: 8 }}>
+              Fee Invoices &amp; Receipts
+            </div>
+            <div className="ck-table-wrap">
+              <table className="ck-table">
+                <thead>
+                  <tr>
+                    <th>Invoice</th>
+                    <th>Fee Head</th>
+                    <th>Due Date</th>
+                    <th className="num">Amount</th>
+                    <th className="num">Paid</th>
+                    <th className="num">Balance</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {invoices.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} style={{ padding: 24 }}>
+                        No invoices have been issued to this student yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    invoices.map((inv) => (
+                      <tr key={inv.id}>
+                        <td className="ck-mono-id">{inv.invoiceNo}</td>
+                        <td className="ck-mono-id">{inv.feeHeadCode}</td>
+                        <td className="ck-mono-id">{inv.dueDate}</td>
+                        <td className="num">{inv.displayAmount}</td>
+                        <td className="num">{inv.displayPaid}</td>
+                        <td className="num">{inv.displayBalance}</td>
+                        <td>
+                          <span
+                            className={
+                              inv.status === 'PAID'
+                                ? 'ck-badge ck-badge-mint'
+                                : inv.status === 'OVERDUE'
+                                  ? 'ck-badge ck-badge-yellow'
+                                  : 'ck-badge'
+                            }
+                          >
+                            {inv.status}
+                          </span>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </>
+        ) : null}
+      </div>
+    </AppShell>
+  );
+}
