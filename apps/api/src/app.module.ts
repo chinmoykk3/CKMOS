@@ -18,6 +18,8 @@ import { WebhooksService } from './modules/webhooks/webhooks.service';
 import { OutboxDispatcherService } from './modules/webhooks/outbox-dispatcher.service';
 import { FinanceController } from './modules/finance/finance.controller';
 import { FinanceService } from './modules/finance/finance.service';
+import { AcademicsController } from './modules/academics/academics.controller';
+import { AcademicsService } from './modules/academics/academics.service';
 
 @Module({
   imports: [
@@ -31,6 +33,7 @@ import { FinanceService } from './modules/finance/finance.service';
     HealthController,
     IdentityController,
     OverviewController,
+    AcademicsController,
     StudentsController,
     AttendanceController,
     WebhooksController,
@@ -44,6 +47,7 @@ import { FinanceService } from './modules/finance/finance.service';
     TenantService,
     AuditService,
     OverviewService,
+    AcademicsService,
     StudentsService,
     AttendanceService,
     WebhooksService,

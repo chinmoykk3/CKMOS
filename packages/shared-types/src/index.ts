@@ -235,3 +235,26 @@ export interface VerifyPaymentResultDto {
   duplicateReplay: boolean;
   verifiedAt: string;
 }
+
+export interface DepartmentDto {
+  id: string;
+  code: string;
+  name: string;
+}
+
+export interface ProgrammeDto {
+  id: string;
+  code: string;
+  name: string;
+  departmentCode: string;
+  durationYrs: number;
+}
+
+export interface CourseOfferingDto {
+  id: string;
+  courseCode: string;
+  courseTitle: string;
+  termCode: string;
+  sectionCode: string;
+  capacity: number;
+}

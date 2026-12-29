@@ -4,12 +4,14 @@ import React, { useCallback, useEffect, useState } from 'react';
 import type {
   AttendanceSessionSummaryDto,
   AttendanceStatus,
+  CourseOfferingDto,
   StudentSummaryDto,
 } from '@ckmos/shared-types';
 import { AppShell } from '@/components/AppShell';
 import { Button } from '@/components/Button';
 import {
   fetchAttendanceSessions,
+  fetchCourseOfferings,
   fetchStudents,
   submitBatchAttendanceApi,
 } from '@/lib/api';
@@ -26,6 +28,7 @@ export default function AttendancePage() {
   const [feedback, setFeedback] = useState<string | null>(null);
 
   // Batch submission state
+  const [offerings, setOfferings] = useState<CourseOfferingDto[]>([]);
   const [roster, setRoster] = useState<StudentSummaryDto[]>([]);
   const [marks, setMarks] = useState<Record<string, AttendanceStatus>>({});
   const [courseOfferingId, setCourseOfferingId] = useState('');
@@ -64,6 +67,12 @@ export default function AttendancePage() {
 
   useEffect(() => {
     void loadSessions({ reset: true });
+    void fetchCourseOfferings().then((res) => {
+      if (res.ok && res.data.length > 0) {
+        setOfferings(res.data);
+        setCourseOfferingId((prev) => prev || res.data[0].id);
+      }
+    });
   }, [loadSessions]);
 
   async function handleLoadRoster() {
@@ -149,15 +158,31 @@ export default function AttendancePage() {
         <section className="ck-card ck-card-compact" style={{ marginBottom: 18 }}>
           <div className="ck-label">Submit Class Batch (Up to 150 Students)</div>
           <div className="ck-filter-bar" style={{ marginBottom: 8 }}>
-            <input
-              type="text"
-              className="ck-input"
-              aria-label="Course offering UUID"
-              placeholder="Course offering UUID"
-              value={courseOfferingId}
-              onChange={(e) => setCourseOfferingId(e.target.value)}
-              style={{ minWidth: 260 }}
-            />
+            {offerings.length > 0 ? (
+              <select
+                className="ck-select"
+                aria-label="Select course offering"
+                value={courseOfferingId}
+                onChange={(e) => setCourseOfferingId(e.target.value)}
+                style={{ minWidth: 260 }}
+              >
+                {offerings.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.courseCode} ({o.sectionCode}) — {o.courseTitle}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input
+                type="text"
+                className="ck-input"
+                aria-label="Course offering UUID"
+                placeholder="Course offering UUID"
+                value={courseOfferingId}
+                onChange={(e) => setCourseOfferingId(e.target.value)}
+                style={{ minWidth: 260 }}
+              />
+            )}
             <input
               type="date"
               className="ck-input"
