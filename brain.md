@@ -6,9 +6,9 @@
 
 - **Product name:** CKMOS.
 - **Product:** An advanced, automation-first university ERP and digital campus platform.
-- **Deployment promise:** One codebase supports both (a) a dedicated single-university installation and (b) a multi-university SaaS service.
+- **Deployment promise:** One shared core codebase (never forked per college) supporting (a) **completely isolated dedicated deployments** per university, and (b) **multi-university group deployments** when multiple universities run under a single owner/trust. Separate customers are never interconnected.
 - **Clients:** Web application, mobile application, and desktop application.
-- **Design direction:** Premium enterprise dashboard: calm, precise, spacious, highly legible, data-dense only where useful, and consistent across roles.
+- **Design direction:** Editorial Tech Wrapped — calm, numbers-first ivory micro-dot canvas, `Space Grotesk` + `IBM Plex Mono`, bento dashboards with tighter workspaces for dense tools (see `design.md`).
 - **Primary differentiator:** A governed visual workflow studio that lets authorized university staff automate operational processes without writing code.
 
 ## 2. Product north star
@@ -27,9 +27,9 @@ The product is not just a collection of CRUD screens. It is a connected operatin
 
 | Area | Decision |
 |---|---|
-| Deployment | Both single-university and multi-university SaaS |
+| Deployment | Isolated dedicated deployment per university + multi-university group under a single owner (shared codebase, zero cross-customer interconnection) |
 | Clients | Web + mobile + desktop |
-| Visual direction | Premium enterprise dashboard |
+| Visual direction | Editorial Tech Wrapped (see `design.md`) |
 | Must-have automation | Visual workflow builder |
 | Must-have automation | AI university assistant |
 | Must-have automation | Automated approvals |
@@ -53,7 +53,7 @@ Use a **modular monolith first**, with explicit module boundaries and event-driv
 | Main database | PostgreSQL + Prisma ORM |
 | Cache / queue | Redis + BullMQ |
 | Workflow canvas | React Flow-based editor |
-| Workflow execution | First-party persisted workflow engine on BullMQ; do not make n8n the source of truth |
+| Workflow execution | First-party persisted workflow engine on BullMQ (core ERP approvals/rules); optional standalone self-hosted n8n per customer infra via signed webhooks for external integrations only (never embedded/white-labeled) |
 | AI / OCR services | Python + FastAPI behind an internal service boundary |
 | Retrieval | PostgreSQL full-text search + pgvector, with tenant and permission filters |
 | File storage | S3-compatible object storage; MinIO for local development |

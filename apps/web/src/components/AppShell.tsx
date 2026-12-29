@@ -47,7 +47,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <div className="ck-main">
         <header className="ck-topbar">
           <div className="ck-label">CKMOS University ERP</div>
-          <div className="ck-meta">Single / SaaS · INR (₹)</div>
+          <div className="ck-meta">Dedicated / Group · INR (₹)</div>
         </header>
 
         <main style={{ flex: 1 }}>{children}</main>

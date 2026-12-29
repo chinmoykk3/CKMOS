@@ -2,13 +2,13 @@
 
 ## 1. Executive summary
 
-CKMOS is an automation-first university ERP platform for both single-university deployments and multi-university SaaS. It will provide web, mobile, and desktop access with a premium enterprise dashboard experience.
+CKMOS is an automation-first university ERP platform delivered as **isolated, dedicated deployments per university** (zero interconnection across unrelated customers), with support for **multi-university group deployments under a single owner/trust** from one shared codebase. It will provide web, mobile, and desktop access with an Editorial Tech Wrapped dashboard experience.
 
 The product's key differentiator is a governed visual workflow studio supported by an AI university assistant, automated approvals, scheduled reports, smart notifications, and OCR-assisted document verification.
 
 The delivery strategy is to build a secure and reliable ERP foundation first, prove critical institutional workflows, then add automation and AI on top of trusted data and permissions. The initial backend should be a modular monolith with background workers, not a premature microservice network.
 
-This plan is explicitly sized to support **1,000+ active students per institution** on day one (design envelope: **1,000–5,000 active students** per tenant, with a clear path to 10,000+ and multi-tenant SaaS fleets) — including burst events such as result publication, fee deadlines, morning attendance windows, and bulk admissions — without introducing unnecessary microservice complexity.
+This plan is explicitly sized to support **1,000+ active students per institution** on day one (design envelope: **1,000–5,000 active students** per institution, with a clear path to 10,000+ across single-owner multi-university groups) — including burst events such as result publication, fee deadlines, morning attendance windows, and bulk admissions — without introducing unnecessary microservice complexity.
 
 ## 2. Product goals
 
@@ -16,7 +16,7 @@ This plan is explicitly sized to support **1,000+ active students per institutio
 1. Create one source of truth for institutional, student, staff, academic, finance, and examination data.
 2. Reduce repetitive administrative tasks with configurable and auditable workflows.
 3. Give each role a focused workspace and clear task queue.
-4. Support a dedicated single-university deployment and a shared multi-university SaaS deployment.
+4. Support isolated dedicated deployments per university and multi-university group deployments under a single owner from one shared codebase.
 5. Provide safe AI assistance grounded in approved university information and user permissions.
 6. Ensure important actions are traceable, reversible where appropriate, and governed by institutional authority.
 

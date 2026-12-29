@@ -1,6 +1,6 @@
 # CKMOS — Automation-University ERP
 
-CKMOS is a configurable university operations platform designed for single-institution deployments and multi-university SaaS. It connects academic administration, student services, finance, examinations, communications, workflow automation, and AI assistance in one governed system.
+CKMOS is a configurable university operations platform delivered as **isolated, dedicated deployments per university** (never interconnected across unrelated customers), with support for **multi-university group deployments under a single owner/trust** on one shared codebase. It connects academic administration, student services, finance, examinations, communications, workflow automation, and AI assistance in one governed system.
 
 > This repository blueprint describes the planned product and architecture. It is not a claim that the application has already been implemented.
 
@@ -10,7 +10,7 @@ CKMOS should reduce repetitive administrative work while making university opera
 
 ### Product commitments
 
-- One codebase for a dedicated university installation or multi-university SaaS.
+- One shared core codebase (configured per customer, never forked per college) deployed as isolated instances per university or per single-owner university group.
 - Web, mobile, and desktop access.
 - A premium enterprise interface with role-specific dashboards.
 - A visual workflow studio for no-code operational automations.
@@ -35,9 +35,9 @@ CKMOS should reduce repetitive administrative work while making university opera
 
 ## Confirmed product configuration
 
-- **Deployment:** single university + multi-university SaaS
+- **Deployment:** dedicated isolated deployment per university + multi-university group under a single owner (never interconnected across separate customers)
 - **Clients:** web + mobile + desktop
-- **Design:** premium enterprise dashboard
+- **Design:** Editorial Tech Wrapped (`Space Grotesk` + `IBM Plex Mono`, ivory micro-dot canvas, bento dashboards)
 - **Priority automations:** visual workflow builder, AI university assistant, automated approvals, scheduled reports, smart notifications, OCR document verification
 
 ## Recommended technology stack
@@ -58,7 +58,7 @@ CKMOS should reduce repetitive administrative work while making university opera
 | Identity | OIDC provider; Keycloak for self-hosting or managed OIDC for SaaS |
 | Observability | OpenTelemetry, structured logs, metrics, traces |
 
-The workflow engine is a first-party product capability backed initially by persisted workflow state and BullMQ. n8n may be evaluated later for external integration recipes, but it must not become the source of truth for university approvals or core ERP transactions.
+The workflow engine is a first-party product capability backed by persisted workflow state, React Flow, and BullMQ (MIT/Apache-friendly, zero embedding license constraints). An individual university may optionally run a **standalone, self-hosted n8n instance on its own infrastructure** for external integrations (Slack, Sheets, WhatsApp, legacy bridges) connected via signed webhooks and scoped API keys — n8n must not be embedded/white-labeled inside CKMOS or become the source of truth for university approvals or core ERP transactions.
 
 ## Documentation
 

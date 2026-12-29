@@ -107,20 +107,22 @@ flowchart TB
 
 ## 4. Deployment models and tenancy
 
-### 4.1 Shared codebase, two deployment profiles
+### 4.1 Shared codebase, isolated customer deployment profiles
 
-**Single-university / dedicated deployment**
-- One institution per deployment.
-- Dedicated application, database, Redis, and object-storage resources.
-- Tenant context is fixed by deployment configuration, but tenant checks remain in code.
-- Suitable for institutions requiring dedicated infrastructure or private hosting.
+Maintain **one core codebase** configured via institution settings, branding, feature flags, and versioned workflows — **do not fork the codebase per college**. Two unrelated university customers are **never interconnected**.
 
-**Multi-university SaaS deployment**
-- Multiple institutions use the same application fleet.
-- Shared application services and a shared database cluster initially.
+**Dedicated single-university deployment (primary)**
+- One institution per completely isolated deployment.
+- Dedicated application, PostgreSQL, Redis, object storage, OIDC provider, domain, and backups.
+- Tenant context is fixed by deployment configuration, while `tenant_id` checks remain in code.
+
+**Single-owner multi-university group deployment**
+- Multiple universities or campuses operated by **one owner/trust/group** share one isolated group deployment (still completely separated from every other customer).
 - Every tenant-owned record contains `tenant_id`.
-- PostgreSQL Row-Level Security (RLS) is an additional isolation layer, not a substitute for application authorization.
-- SaaS control-plane data (tenant subscription, domain mapping, plan, provisioning state) is logically separated from university operational data.
+- PostgreSQL Row-Level Security (RLS) provides defense-in-depth alongside application authorization.
+- Supports optional group-level executive switching and consolidated rollups for authorized owner/leadership accounts.
+
+*(This same architecture can optionally support a multi-tenant SaaS fleet in the future if business requirements change, without rewriting domain APIs.)*
 
 ### 4.2 Tenant isolation requirements
 
