@@ -33,7 +33,14 @@ export class OutboxDispatcherService implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   onModuleInit() {
-    const enabled = this.config.get<string>('OUTBOX_DISPATCH_ENABLED', 'false') === 'true';
+    // When BullMQ queue workers are active (REDIS_URL set & QUEUE_ENABLED != 'false'),
+    // OutboxQueueService drives event dispatch; avoid duplicate polling here.
+    const queueActive =
+      Boolean(this.config.get<string>('REDIS_URL')) &&
+      this.config.get<string>('QUEUE_ENABLED', 'true') !== 'false';
+    const enabled =
+      !queueActive &&
+      this.config.get<string>('OUTBOX_DISPATCH_ENABLED', 'false') === 'true';
     if (!enabled) return;
 
     const intervalMs = Math.max(
@@ -63,6 +70,166 @@ export class OutboxDispatcherService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
+   * Dispatches a single OutboxEvent to matching active WebhookSubscriptions.
+   * Idempotent: skips subscriptions that already have a SUCCEEDED delivery for this event.
+   * Used by the BullMQ webhook-dispatch worker.
+   */
+  async dispatchEventById(
+    outboxEventId: string,
+    tenantId: string,
+  ): Promise<{ deliveriesSucceeded: number; deliveriesFailed: number; allSucceeded: boolean }> {
+    const event = await this.prisma.outboxEvent.findFirst({
+      where: { id: outboxEventId, tenantId },
+    });
+    if (!event) {
+      return { deliveriesSucceeded: 0, deliveriesFailed: 0, allSucceeded: true };
+    }
+
+    const result = await this.deliverEventToSubscriptions(event);
+    const nextAttempts = event.attempts + 1;
+    if (result.allSucceeded) {
+      await this.prisma.outboxEvent.update({
+        where: { id: event.id },
+        data: {
+          attempts: nextAttempts,
+          status: 'PUBLISHED',
+          publishedAt: new Date(),
+        },
+      });
+    } else {
+      await this.prisma.outboxEvent.update({
+        where: { id: event.id },
+        data: { attempts: nextAttempts },
+      });
+    }
+    return result;
+  }
+
+  private async deliverEventToSubscriptions(event: {
+    id: string;
+    tenantId: string;
+    eventType: string;
+    correlationId: string;
+    createdAt: Date;
+    payload: unknown;
+  }): Promise<{ deliveriesSucceeded: number; deliveriesFailed: number; allSucceeded: boolean }> {
+    const isDev = process.env.NODE_ENV !== 'production';
+    const encryptionKey = this.getEncryptionKey();
+
+    const [subscriptions, alreadyDelivered] = await Promise.all([
+      this.prisma.webhookSubscription.findMany({
+        where: {
+          tenantId: event.tenantId,
+          isActive: true,
+          events: { has: event.eventType },
+        },
+      }),
+      this.prisma.webhookDelivery.findMany({
+        where: {
+          tenantId: event.tenantId,
+          outboxEventId: event.id,
+          status: 'SUCCEEDED',
+        },
+        select: { subscriptionId: true },
+      }),
+    ]);
+
+    const succeededSubIds = new Set(alreadyDelivered.map((d) => d.subscriptionId));
+    let deliveriesSucceeded = 0;
+    let deliveriesFailed = 0;
+    let allSucceeded = true;
+
+    for (const sub of subscriptions) {
+      if (succeededSubIds.has(sub.id)) continue;
+
+      const urlCheck = validateWebhookUrl(sub.targetUrl, { allowHttpLocalhost: isDev });
+      const rawBody = JSON.stringify({
+        id: event.id,
+        type: event.eventType,
+        tenantId: event.tenantId,
+        correlationId: event.correlationId,
+        occurredAt: event.createdAt.toISOString(),
+        data: event.payload,
+      });
+
+      if (!urlCheck.ok) {
+        allSucceeded = false;
+        deliveriesFailed += 1;
+        await this.prisma.webhookDelivery.create({
+          data: {
+            tenantId: event.tenantId,
+            subscriptionId: sub.id,
+            outboxEventId: event.id,
+            eventType: event.eventType,
+            status: 'FAILED',
+            attempts: 1,
+            lastError: `Blocked URL: ${urlCheck.reason}`,
+          },
+        });
+        continue;
+      }
+
+      try {
+        const secret = decryptSecret(sub.secretEnc, encryptionKey);
+        const timestampSec = Math.floor(Date.now() / 1000);
+        const signature = signWebhookPayload(secret, timestampSec, rawBody);
+
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+        const response = await fetch(urlCheck.normalized, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-CKMOS-Event': event.eventType,
+            'X-CKMOS-Delivery': event.id,
+            'X-CKMOS-Signature': signature,
+          },
+          body: rawBody,
+          signal: controller.signal,
+        }).finally(() => clearTimeout(timeout));
+
+        const ok = response.status >= 200 && response.status < 300;
+        if (ok) {
+          deliveriesSucceeded += 1;
+        } else {
+          allSucceeded = false;
+          deliveriesFailed += 1;
+        }
+
+        await this.prisma.webhookDelivery.create({
+          data: {
+            tenantId: event.tenantId,
+            subscriptionId: sub.id,
+            outboxEventId: event.id,
+            eventType: event.eventType,
+            status: ok ? 'SUCCEEDED' : 'FAILED',
+            attempts: 1,
+            httpStatus: response.status,
+            lastError: ok ? null : `HTTP ${response.status}`,
+            deliveredAt: ok ? new Date() : null,
+          },
+        });
+      } catch (err) {
+        allSucceeded = false;
+        deliveriesFailed += 1;
+        await this.prisma.webhookDelivery.create({
+          data: {
+            tenantId: event.tenantId,
+            subscriptionId: sub.id,
+            outboxEventId: event.id,
+            eventType: event.eventType,
+            status: 'FAILED',
+            attempts: 1,
+            lastError: formatDeliveryError(err),
+          },
+        });
+      }
+    }
+
+    return { deliveriesSucceeded, deliveriesFailed, allSucceeded };
+  }
+
+  /**
    * Dispatches up to 50 pending OutboxEvent rows to active matching WebhookSubscriptions.
    * Re-validates URLs against SSRF at delivery time and signs every payload with HMAC-SHA256.
    */
@@ -89,108 +256,14 @@ export class OutboxDispatcherService implements OnModuleInit, OnModuleDestroy {
         take: DISPATCH_BATCH_SIZE,
       });
 
-      const isDev = process.env.NODE_ENV !== 'production';
-      const encryptionKey = this.getEncryptionKey();
-
       for (const event of pendingEvents) {
         summary.eventsProcessed += 1;
-        const subscriptions = await this.prisma.webhookSubscription.findMany({
-          where: {
-            tenantId: event.tenantId,
-            isActive: true,
-            events: { has: event.eventType },
-          },
-        });
-
-        let allSucceeded = true;
-
-        for (const sub of subscriptions) {
-          const urlCheck = validateWebhookUrl(sub.targetUrl, { allowHttpLocalhost: isDev });
-          const rawBody = JSON.stringify({
-            id: event.id,
-            type: event.eventType,
-            tenantId: event.tenantId,
-            correlationId: event.correlationId,
-            occurredAt: event.createdAt.toISOString(),
-            data: event.payload,
-          });
-
-          if (!urlCheck.ok) {
-            allSucceeded = false;
-            summary.deliveriesFailed += 1;
-            await this.prisma.webhookDelivery.create({
-              data: {
-                tenantId: event.tenantId,
-                subscriptionId: sub.id,
-                outboxEventId: event.id,
-                eventType: event.eventType,
-                status: 'FAILED',
-                attempts: 1,
-                lastError: `Blocked URL: ${urlCheck.reason}`,
-              },
-            });
-            continue;
-          }
-
-          try {
-            const secret = decryptSecret(sub.secretEnc, encryptionKey);
-            const timestampSec = Math.floor(Date.now() / 1000);
-            const signature = signWebhookPayload(secret, timestampSec, rawBody);
-
-            const controller = new AbortController();
-            const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-            const response = await fetch(urlCheck.normalized, {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                'X-CKMOS-Event': event.eventType,
-                'X-CKMOS-Delivery': event.id,
-                'X-CKMOS-Signature': signature,
-              },
-              body: rawBody,
-              signal: controller.signal,
-            }).finally(() => clearTimeout(timeout));
-
-            const ok = response.status >= 200 && response.status < 300;
-            if (ok) {
-              summary.deliveriesSucceeded += 1;
-            } else {
-              allSucceeded = false;
-              summary.deliveriesFailed += 1;
-            }
-
-            await this.prisma.webhookDelivery.create({
-              data: {
-                tenantId: event.tenantId,
-                subscriptionId: sub.id,
-                outboxEventId: event.id,
-                eventType: event.eventType,
-                status: ok ? 'SUCCEEDED' : 'FAILED',
-                attempts: 1,
-                httpStatus: response.status,
-                lastError: ok ? null : `HTTP ${response.status}`,
-                deliveredAt: ok ? new Date() : null,
-              },
-            });
-          } catch (err) {
-            allSucceeded = false;
-            summary.deliveriesFailed += 1;
-            await this.prisma.webhookDelivery.create({
-              data: {
-                tenantId: event.tenantId,
-                subscriptionId: sub.id,
-                outboxEventId: event.id,
-                eventType: event.eventType,
-                status: 'FAILED',
-                attempts: 1,
-                lastError: formatDeliveryError(err),
-              },
-            });
-          }
-        }
+        const result = await this.deliverEventToSubscriptions(event);
+        summary.deliveriesSucceeded += result.deliveriesSucceeded;
+        summary.deliveriesFailed += result.deliveriesFailed;
 
         const nextAttempts = event.attempts + 1;
-        const nextStatus = resolveOutboxStatus(nextAttempts, allSucceeded);
+        const nextStatus = resolveOutboxStatus(nextAttempts, result.allSucceeded);
         await this.prisma.outboxEvent.update({
           where: { id: event.id },
           data: {

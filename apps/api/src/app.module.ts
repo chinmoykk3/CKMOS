@@ -3,6 +3,7 @@ import { ConfigModule } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { PrismaModule } from './prisma/prisma.module';
 import { AuthGuard } from './modules/auth/auth.guard';
+import { AuthController } from './modules/auth/auth.controller';
 import { IdentityController } from './modules/auth/identity.controller';
 import { HealthController } from './modules/health/health.controller';
 import { TenantService } from './modules/tenancy/tenant.service';
@@ -33,6 +34,8 @@ import { DocumentsController } from './modules/documents/documents.controller';
 import { StaffController } from './modules/staff/staff.controller';
 import { StaffService } from './modules/staff/staff.service';
 import { ReportsController } from './modules/reports/reports.controller';
+import { OutboxQueueService } from './modules/queue/outbox-queue.service';
+import { QueueController } from './modules/queue/queue.controller';
 
 @Module({
   imports: [
@@ -44,6 +47,7 @@ import { ReportsController } from './modules/reports/reports.controller';
   ],
   controllers: [
     HealthController,
+    AuthController,
     IdentityController,
     OverviewController,
     AcademicsController,
@@ -59,6 +63,7 @@ import { ReportsController } from './modules/reports/reports.controller';
     DocumentsController,
     StaffController,
     ReportsController,
+    QueueController,
   ],
   providers: [
     {
@@ -79,6 +84,7 @@ import { ReportsController } from './modules/reports/reports.controller';
     OutboxRouterService,
     NotificationsService,
     StaffService,
+    OutboxQueueService,
   ],
 })
 export class AppModule {}
