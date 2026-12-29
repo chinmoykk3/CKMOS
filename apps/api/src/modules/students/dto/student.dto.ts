@@ -1,0 +1,58 @@
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { IsEmail, IsInt, IsOptional, IsString, IsUUID, Max, Min, MinLength } from 'class-validator';
+
+export class ListStudentsQueryDto {
+  @ApiPropertyOptional({ description: 'Search by name, email, or registration number' })
+  @IsOptional()
+  @IsString()
+  search?: string;
+
+  @ApiPropertyOptional({ description: 'Filter by department code (e.g., CSE)' })
+  @IsOptional()
+  @IsString()
+  department?: string;
+
+  @ApiPropertyOptional({ description: 'Opaque cursor from previous page' })
+  @IsOptional()
+  @IsString()
+  cursor?: string;
+
+  @ApiPropertyOptional({ description: 'Page size (default 25, max 100)' })
+  @IsOptional()
+  limit?: string;
+
+  @ApiPropertyOptional({ description: 'Dev-only tenant slug override' })
+  @IsOptional()
+  @IsString()
+  tenant?: string;
+}
+
+export class CreateStudentDto {
+  @ApiProperty({ example: 'CKM26-CSE-1001' })
+  @IsString()
+  @MinLength(3)
+  registrationNumber!: string;
+
+  @ApiProperty({ example: 'Aarav Sharma' })
+  @IsString()
+  @MinLength(2)
+  fullName!: string;
+
+  @ApiProperty({ example: 'aarav.sharma@example.edu' })
+  @IsEmail()
+  email!: string;
+
+  @ApiProperty()
+  @IsUUID()
+  departmentId!: string;
+
+  @ApiProperty()
+  @IsUUID()
+  programmeId!: string;
+
+  @ApiProperty({ minimum: 1, maximum: 12 })
+  @IsInt()
+  @Min(1)
+  @Max(12)
+  semester!: number;
+}

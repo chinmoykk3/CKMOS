@@ -1,0 +1,103 @@
+/* CKMOS — Editorial Tech Wrapped Design Tokens */
+:root {
+  --ivory: #F7F7F3;
+  --white: #FFFFFF;
+  --ink: #171918;
+  --green: #168344;
+  --mint: #D0EBDD;
+  --grey: #E5E2D9;
+  --blue: #347FC1;
+  --blue-dark: #34789D;
+  --yellow: #F1DE56;
+  --amber: #B87919;
+
+  /* Heatmap intensity ramp (5 levels) */
+  --heat-0: #E5E2D9;
+  --heat-1: #D0EBDD;
+  --heat-2: #8CCBA6;
+  --heat-3: #4BA774;
+  --heat-4: #168344;
+
+  --radius-lg: 28px;
+  --radius-md: 20px;
+  --radius-sm: 12px;
+  --border: 1px solid var(--grey);
+  --shadow: 0 12px 32px rgb(23 25 24 / 0.06);
+  --gap: 20px;
+
+  --font-head: 'Space Grotesk', Inter, system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', 'JetBrains Mono', monospace;
+}
+
+/* Ivory micro-dot grid canvas with very faint paper grain (no decorative gradients) */
+body {
+  background-color: var(--ivory);
+  background-image: radial-gradient(rgb(23 25 24 / 0.07) 1px, transparent 1px);
+  background-size: 20px 20px;
+  color: var(--ink);
+  font-family: var(--font-head);
+}
+
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.04;
+  z-index: 9999;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence baseFrequency='.9'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* Accessible focus rings */
+:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+/* Respect reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Flat loading skeleton block */
+.ck-skeleton {
+  background-color: var(--grey);
+  border-radius: var(--radius-md);
+}
+
+/* Typography helpers */
+.ck-label {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+}
+
+.ck-meta {
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.ck-key-number {
+  font-family: var(--font-head);
+  font-size: clamp(3rem, 9vw, 7rem);
+  font-weight: 700;
+  line-height: 0.95;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+}
+
+.ck-headline {
+  font-family: var(--font-head);
+  font-size: clamp(2rem, 5vw, 4rem);
+  font-weight: 700;
+  line-height: 1.02;
+  letter-spacing: -0.03em;
+}

@@ -1,0 +1,126 @@
+export type RoleTemplate =
+  | 'PLATFORM_OPERATOR'
+  | 'SUPER_ADMIN'
+  | 'REGISTRAR'
+  | 'HOD'
+  | 'FACULTY'
+  | 'EXAM_CONTROLLER'
+  | 'FINANCE_OFFICER'
+  | 'ADMISSION_OFFICER'
+  | 'HR_OFFICER'
+  | 'LIBRARIAN'
+  | 'HOSTEL_WARDEN'
+  | 'TRANSPORT_MANAGER'
+  | 'STUDENT'
+  | 'GUARDIAN'
+  | 'AUDITOR';
+
+export type ScopeType =
+  | 'TENANT'
+  | 'CAMPUS'
+  | 'DEPARTMENT'
+  | 'PROGRAMME'
+  | 'COHORT'
+  | 'COURSE_OFFERING'
+  | 'STUDENT';
+
+export type LifecycleStatus =
+  | 'DRAFT'
+  | 'SUBMITTED'
+  | 'UNDER_REVIEW'
+  | 'APPROVED'
+  | 'REJECTED'
+  | 'PUBLISHED'
+  | 'FAILED'
+  | 'CANCELLED';
+
+export type WorkflowExecutionStatus =
+  | 'QUEUED'
+  | 'RUNNING'
+  | 'WAITING_FOR_APPROVAL'
+  | 'WAITING_FOR_SCHEDULE'
+  | 'SUCCEEDED'
+  | 'FAILED'
+  | 'CANCELLED'
+  | 'NEEDS_ATTENTION';
+
+export interface ApiErrorEnvelope {
+  code: string;
+  message: string;
+  fieldErrors?: Record<string, string[]>;
+  requestId: string;
+}
+
+export interface CursorPaginationMeta {
+  nextCursor: string | null;
+  hasMore: boolean;
+  limit: number;
+}
+
+export interface PaginatedResponse<T> {
+  data: T[];
+  pagination: CursorPaginationMeta;
+}
+
+export interface HealthResponse {
+  status: 'ok' | 'degraded';
+  service: string;
+  database: 'connected' | 'disconnected';
+  timestamp: string;
+}
+
+export interface HeatmapPoint {
+  date: string; // YYYY-MM-DD
+  value: number;
+  level: 0 | 1 | 2 | 3 | 4;
+  label: string;
+}
+
+export interface SegmentItem {
+  id: string;
+  label: string;
+  valuePaise: string; // serialized BigInt string to avoid float precision loss
+  displayValue: string;
+}
+
+export interface OverviewSummaryDto {
+  tenantSlug: string;
+  institutionName: string;
+  termLabel: string;
+  year: number;
+  currency: string;
+  dataSource: 'live' | 'preview';
+  feesCollectedPaise: string;
+  feesPendingPaise: string;
+  enrolledStudents: number;
+  activeFaculty: number;
+  attendanceRatePercent: number;
+  belowThresholdCount: number;
+  pendingApprovals: number;
+  heatmap: HeatmapPoint[];
+  feeByProgramme: SegmentItem[];
+  generatedAt: string;
+}
+
+export interface StudentSummaryDto {
+  id: string;
+  registrationNumber: string;
+  fullName: string;
+  email: string;
+  departmentCode: string;
+  departmentName: string;
+  programmeCode: string;
+  semester: number;
+  status: string;
+  attendancePercent: number | null;
+  createdAt: string;
+}
+
+export interface CreateStudentRequest {
+  registrationNumber: string;
+  fullName: string;
+  email: string;
+  departmentId: string;
+  programmeId: string;
+  semester: number;
+}

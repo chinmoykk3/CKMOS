@@ -1,0 +1,609 @@
+// CKMOS — PostgreSQL + Prisma Schema (Phase 1 Foundation + Core ERP Baseline)
+// Scale envelope: 1,000–5,000+ active students per tenant; composite indexes lead with tenantId.
+// Monetary values are stored strictly as integer minor units (paise) using BigInt.
+// RLS policies and pgvector extensions are applied via raw SQL migrations (see prisma/sql/001_rls_and_pgvector.sql).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------- TENANCY & INSTITUTION ----------
+
+model Tenant {
+  id        String   @id @default(uuid())
+  slug      String   @unique
+  name      String
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  domains             TenantDomain[]
+  settings            InstitutionSettings?
+  campuses            Campus[]
+  departments         Department[]
+  programmes          Programme[]
+  courses             Course[]
+  academicYears       AcademicYear[]
+  academicTerms       AcademicTerm[]
+  sections            Section[]
+  courseOfferings     CourseOffering[]
+  memberships         UserMembership[]
+  roles               Role[]
+  students            Student[]
+  studentEnrollments  StudentEnrollment[]
+  staffProfiles       StaffProfile[]
+  attendanceSessions  AttendanceSession[]
+  attendanceRecords   AttendanceRecord[]
+  feeHeads            FeeHead[]
+  feeInvoices         FeeInvoice[]
+  payments            Payment[]
+  paymentAllocations  PaymentAllocation[]
+  ledgerEntries       LedgerEntry[]
+  workflowDefinitions WorkflowDefinition[]
+  workflowVersions    WorkflowVersion[]
+  workflowExecutions  WorkflowExecution[]
+  auditEvents         AuditEvent[]
+  outboxEvents        OutboxEvent[]
+  idempotencyKeys     IdempotencyKey[]
+}
+
+model TenantDomain {
+  id         String   @id @default(uuid())
+  tenantId   String
+  hostname   String   @unique
+  isPrimary  Boolean  @default(false)
+  isVerified Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+}
+
+model InstitutionSettings {
+  id                    String   @id @default(uuid())
+  tenantId              String   @unique
+  currency              String   @default("INR")
+  timezone              String   @default("Asia/Kolkata")
+  attendanceThresholdPct Int     @default(75)
+  academicYearLabel     String   @default("2026-27")
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+model Campus {
+  id        String   @id @default(uuid())
+  tenantId  String
+  code      String
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  departments Department[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId])
+}
+
+// ---------- IDENTITY & AUTHORIZATION ----------
+
+model User {
+  id          String   @id @default(uuid())
+  oidcSubject String   @unique
+  email       String   @unique
+  displayName String
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  memberships UserMembership[]
+}
+
+model UserMembership {
+  id        String   @id @default(uuid())
+  tenantId  String
+  userId    String
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userRoles   UserRole[]
+  scopeGrants ScopeGrant[]
+
+  @@unique([tenantId, userId])
+  @@index([tenantId])
+}
+
+model Role {
+  id          String   @id @default(uuid())
+  tenantId    String
+  code        String
+  name        String
+  description String?
+  isSystem    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  tenant          Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  userRoles       UserRole[]
+  rolePermissions RolePermission[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId])
+}
+
+model Permission {
+  id          String @id @default(uuid())
+  code        String @unique
+  description String
+
+  rolePermissions RolePermission[]
+}
+
+model RolePermission {
+  roleId       String
+  permissionId String
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+}
+
+model UserRole {
+  membershipId String
+  roleId       String
+
+  membership UserMembership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  role       Role           @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([membershipId, roleId])
+}
+
+model ScopeGrant {
+  id           String   @id @default(uuid())
+  tenantId     String
+  membershipId String
+  scopeType    String // TENANT | CAMPUS | DEPARTMENT | PROGRAMME | COHORT | COURSE_OFFERING | STUDENT
+  scopeId      String
+  createdAt    DateTime @default(now())
+
+  membership UserMembership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+
+  @@unique([membershipId, scopeType, scopeId])
+  @@index([tenantId, membershipId])
+}
+
+// ---------- ACADEMICS ----------
+
+model Department {
+  id        String   @id @default(uuid())
+  tenantId  String
+  campusId  String
+  code      String
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant     Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  campus     Campus         @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  programmes Programme[]
+  students   Student[]
+  staff      StaffProfile[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId, campusId])
+}
+
+model Programme {
+  id           String   @id @default(uuid())
+  tenantId     String
+  departmentId String
+  code         String
+  name         String
+  durationYrs  Int      @default(4)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  tenant      Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  department  Department          @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  courses     Course[]
+  students    Student[]
+  enrollments StudentEnrollment[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId, departmentId])
+}
+
+model Course {
+  id          String   @id @default(uuid())
+  tenantId    String
+  programmeId String
+  code        String
+  title       String
+  credits     Decimal  @db.Decimal(4, 1)
+  semester    Int
+  createdAt   DateTime @default(now())
+
+  tenant    Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  programme Programme        @relation(fields: [programmeId], references: [id], onDelete: Restrict)
+  offerings CourseOffering[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId, programmeId, semester])
+}
+
+model AcademicYear {
+  id        String   @id @default(uuid())
+  tenantId  String
+  label     String
+  startDate DateTime @db.Date
+  endDate   DateTime @db.Date
+  isCurrent Boolean  @default(false)
+
+  tenant Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  terms  AcademicTerm[]
+
+  @@unique([tenantId, label])
+  @@index([tenantId])
+}
+
+model AcademicTerm {
+  id             String   @id @default(uuid())
+  tenantId       String
+  academicYearId String
+  code           String
+  name           String
+  startDate      DateTime @db.Date
+  endDate        DateTime @db.Date
+  isCurrent      Boolean  @default(false)
+
+  tenant       Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  academicYear AcademicYear     @relation(fields: [academicYearId], references: [id], onDelete: Cascade)
+  offerings    CourseOffering[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId, academicYearId])
+}
+
+model Section {
+  id        String   @id @default(uuid())
+  tenantId  String
+  code      String
+  capacity  Int      @default(60)
+  createdAt DateTime @default(now())
+
+  tenant    Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  offerings CourseOffering[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId])
+}
+
+model CourseOffering {
+  id        String   @id @default(uuid())
+  tenantId  String
+  courseId  String
+  termId    String
+  sectionId String
+  capacity  Int      @default(60)
+  createdAt DateTime @default(now())
+
+  tenant             Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  course             Course              @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  term               AcademicTerm        @relation(fields: [termId], references: [id], onDelete: Restrict)
+  section            Section             @relation(fields: [sectionId], references: [id], onDelete: Restrict)
+  attendanceSessions AttendanceSession[]
+
+  @@unique([tenantId, courseId, termId, sectionId])
+  @@index([tenantId, termId])
+}
+
+// ---------- STUDENTS & STAFF ----------
+
+model Student {
+  id                 String   @id @default(uuid())
+  tenantId           String
+  registrationNumber String
+  fullName           String
+  email              String
+  departmentId       String
+  programmeId        String
+  semester           Int      @default(1)
+  status             String   @default("ACTIVE")
+  // Denormalized rollup updated via attendance service to avoid scanning millions of rows on dashboards
+  attendancePercent  Decimal? @db.Decimal(5, 2)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  tenant            Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  department        Department          @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  programme         Programme           @relation(fields: [programmeId], references: [id], onDelete: Restrict)
+  enrollments       StudentEnrollment[]
+  attendanceRecords AttendanceRecord[]
+  invoices          FeeInvoice[]
+
+  @@unique([tenantId, registrationNumber])
+  @@index([tenantId, departmentId, status])
+  @@index([tenantId, programmeId, semester])
+  @@index([tenantId, createdAt, id])
+}
+
+model StudentEnrollment {
+  id          String   @id @default(uuid())
+  tenantId    String
+  studentId   String
+  programmeId String
+  cohortYear  Int
+  status      String   @default("ACTIVE")
+  enrolledAt  DateTime @default(now())
+
+  tenant    Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  student   Student   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  programme Programme @relation(fields: [programmeId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, studentId, programmeId])
+  @@index([tenantId, cohortYear])
+}
+
+model StaffProfile {
+  id           String   @id @default(uuid())
+  tenantId     String
+  employeeCode String
+  fullName     String
+  email        String
+  departmentId String
+  designation  String
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+
+  tenant     Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  department Department @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, employeeCode])
+  @@index([tenantId, departmentId])
+}
+
+// ---------- ATTENDANCE (HIGH-VOLUME HOT TABLE) ----------
+
+model AttendanceSession {
+  id               String   @id @default(uuid())
+  tenantId         String
+  courseOfferingId String
+  sessionDate      DateTime @db.Date
+  slotNumber       Int      @default(1)
+  recordedById     String?
+  createdAt        DateTime @default(now())
+
+  tenant         Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  courseOffering CourseOffering     @relation(fields: [courseOfferingId], references: [id], onDelete: Restrict)
+  records        AttendanceRecord[]
+
+  @@unique([tenantId, courseOfferingId, sessionDate, slotNumber])
+  @@index([tenantId, sessionDate])
+}
+
+model AttendanceRecord {
+  id        String   @id @default(uuid())
+  tenantId  String
+  sessionId String
+  studentId String
+  status    String // PRESENT | ABSENT | EXCUSED | LATE
+  createdAt DateTime @default(now())
+
+  tenant  Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  session AttendanceSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  student Student           @relation(fields: [studentId], references: [id], onDelete: Restrict)
+
+  @@unique([sessionId, studentId])
+  @@index([tenantId, studentId, createdAt])
+  @@index([tenantId, status])
+}
+
+// ---------- FINANCE (INTEGER PAISE, APPEND-ONLY LEDGER) ----------
+
+model FeeHead {
+  id       String @id @default(uuid())
+  tenantId String
+  code     String
+  name     String
+
+  tenant   Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  invoices FeeInvoice[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId])
+}
+
+model FeeInvoice {
+  id          String   @id @default(uuid())
+  tenantId    String
+  invoiceNo   String
+  studentId   String
+  feeHeadId   String
+  amountPaise BigInt
+  paidPaise   BigInt   @default(0)
+  currency    String   @default("INR")
+  dueDate     DateTime @db.Date
+  status      String   @default("ISSUED") // ISSUED | PARTIAL | PAID | OVERDUE | CANCELLED
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  tenant      Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  student     Student             @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  feeHead     FeeHead             @relation(fields: [feeHeadId], references: [id], onDelete: Restrict)
+  allocations PaymentAllocation[]
+
+  @@unique([tenantId, invoiceNo])
+  @@index([tenantId, studentId, status])
+  @@index([tenantId, dueDate, status])
+}
+
+model Payment {
+  id             String   @id @default(uuid())
+  tenantId       String
+  referenceNo    String
+  providerRef    String?
+  amountPaise    BigInt
+  currency       String   @default("INR")
+  status         String   @default("PENDING") // PENDING | VERIFIED | FAILED | REFUNDED
+  idempotencyKey String?
+  receivedAt     DateTime @default(now())
+
+  tenant      Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  allocations PaymentAllocation[]
+
+  @@unique([tenantId, referenceNo])
+  @@unique([tenantId, idempotencyKey])
+  @@index([tenantId, status, receivedAt])
+}
+
+model PaymentAllocation {
+  id          String   @id @default(uuid())
+  tenantId    String
+  paymentId   String
+  invoiceId   String
+  amountPaise BigInt
+  createdAt   DateTime @default(now())
+
+  tenant  Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  payment Payment    @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  invoice FeeInvoice @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, invoiceId])
+  @@index([tenantId, paymentId])
+}
+
+// Append-only financial ledger: corrections create reversing entries, never mutate/delete history
+model LedgerEntry {
+  id          String   @id @default(uuid())
+  tenantId    String
+  entryType   String // DEBIT | CREDIT | REVERSAL
+  accountCode String
+  referenceId String
+  amountPaise BigInt
+  currency    String   @default("INR")
+  description String
+  createdAt   DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, accountCode, createdAt])
+  @@index([tenantId, referenceId])
+}
+
+// ---------- AUTOMATION BASELINE ----------
+
+model WorkflowDefinition {
+  id          String   @id @default(uuid())
+  tenantId    String
+  slug        String
+  name        String
+  description String?
+  status      String   @default("DRAFT") // DRAFT | VALIDATED | ACTIVE | PAUSED | ARCHIVED
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  tenant   Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  versions WorkflowVersion[]
+
+  @@unique([tenantId, slug])
+  @@index([tenantId, status])
+}
+
+model WorkflowVersion {
+  id         String   @id @default(uuid())
+  tenantId   String
+  workflowId String
+  version    Int
+  graphJson  Json
+  createdAt  DateTime @default(now())
+
+  tenant     Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  workflow   WorkflowDefinition  @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+  executions WorkflowExecution[]
+
+  @@unique([workflowId, version])
+  @@index([tenantId, workflowId])
+}
+
+model WorkflowExecution {
+  id            String   @id @default(uuid())
+  tenantId      String
+  versionId     String
+  status        String   @default("QUEUED") // QUEUED | RUNNING | WAITING_FOR_APPROVAL | WAITING_FOR_SCHEDULE | SUCCEEDED | FAILED | CANCELLED | NEEDS_ATTENTION
+  correlationId String
+  triggerType   String
+  startedAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  tenant  Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  version WorkflowVersion @relation(fields: [versionId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, status, startedAt])
+  @@index([tenantId, correlationId])
+}
+
+// ---------- GOVERNANCE, OUTBOX & IDEMPOTENCY ----------
+
+// Append-only audit log
+model AuditEvent {
+  id         String   @id @default(uuid())
+  tenantId   String
+  actorId    String?
+  action     String
+  entityType String
+  entityId   String
+  metadata   Json?
+  requestId  String?
+  createdAt  DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, entityType, entityId, createdAt])
+  @@index([tenantId, createdAt])
+}
+
+// Transactional outbox for reliable event publication to BullMQ
+model OutboxEvent {
+  id            String    @id @default(uuid())
+  tenantId      String
+  eventType     String
+  payload       Json
+  correlationId String
+  status        String    @default("PENDING") // PENDING | PUBLISHED | FAILED
+  attempts      Int       @default(0)
+  publishedAt   DateTime?
+  createdAt     DateTime  @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([tenantId, eventType, createdAt])
+}
+
+// Persisted idempotency keys for payment callbacks & retry-prone commands
+model IdempotencyKey {
+  id           String   @id @default(uuid())
+  tenantId     String
+  key          String
+  scope        String
+  responseCode Int?
+  responseBody Json?
+  expiresAt    DateTime
+  createdAt    DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, scope, key])
+  @@index([expiresAt])
+}

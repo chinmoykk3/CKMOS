@@ -1,0 +1,25 @@
+{
+  "name": "ckmos",
+  "version": "0.1.0",
+  "private": true,
+  "description": "CKMOS — Automation-First University ERP monorepo",
+  "packageManager": "pnpm@10.0.0",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "dev": "pnpm --parallel --filter @ckmos/api --filter @ckmos/web dev",
+    "dev:web": "pnpm --filter @ckmos/web dev",
+    "dev:api": "pnpm --filter @ckmos/api dev",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "lint": "pnpm -r lint",
+    "db:generate": "pnpm --filter @ckmos/api db:generate",
+    "db:migrate": "pnpm --filter @ckmos/api db:migrate",
+    "db:push": "pnpm --filter @ckmos/api db:push",
+    "db:seed": "pnpm --filter @ckmos/api db:seed",
+    "infra:up": "docker compose -f infra/docker/compose.dev.yml up -d",
+    "infra:down": "docker compose -f infra/docker/compose.dev.yml down"
+  }
+}
