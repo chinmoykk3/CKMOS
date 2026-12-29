@@ -12,7 +12,9 @@
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:push": "prisma db push",
-    "db:seed": "tsx --env-file=.env prisma/seed.ts"
+    "db:seed": "tsx --env-file=.env prisma/seed.ts",
+    "test:rls": "tsx --env-file=.env scripts/verify-rls.ts",
+    "test:load": "tsx --env-file=.env scripts/load-bench.ts"
   },
   "dependencies": {
     "@ckmos/design-tokens": "workspace:*",
