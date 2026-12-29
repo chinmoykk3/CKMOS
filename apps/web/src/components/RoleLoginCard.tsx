@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/Button';
 import { type PortalKind, useAuth } from '@/lib/auth';
+import { startOidcPkceLogin } from '@/lib/pkce';
 
 const API_BASE =
   process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:4000/api/v1';
@@ -138,10 +139,13 @@ export function RoleLoginCard({ portal }: { portal: PortalKind }) {
     }
   }
 
-  function handleSsoClick() {
-    const issuer = process.env.NEXT_PUBLIC_OIDC_ISSUER_URL;
-    if (!issuer) return;
-    window.location.href = `${issuer.replace(/\/$/, '')}/protocol/openid-connect/auth?client_id=ckmos-web&response_type=code&scope=openid%20profile%20email&redirect_uri=${encodeURIComponent(`${window.location.origin}/`)}`;
+  async function handleSsoClick() {
+    setError(null);
+    try {
+      await startOidcPkceLogin(portal);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not start University SSO sign-in.');
+    }
   }
 
   return (
