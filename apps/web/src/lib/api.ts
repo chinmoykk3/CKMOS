@@ -715,3 +715,32 @@ export async function markAllNotificationsReadApi(): Promise<
     return { ok: false, error: 'Network error while clearing notifications.' };
   }
 }
+
+export interface AssistantQueryResponseView {
+  answer: string;
+  citations: Array<{ chunk_id: string; source_id: string; title: string }>;
+  grounded: boolean;
+  mode: string;
+}
+
+export async function queryAssistantApi(
+  question: string,
+): Promise<{ ok: true; data: AssistantQueryResponseView } | { ok: false; error: string }> {
+  try {
+    const res = await fetch(`${API_BASE}/assistant/query`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true, data: (await res.json()) as AssistantQueryResponseView };
+  } catch {
+    return {
+      ok: false,
+      error: 'Could not reach CKMOS API / AI service. Verify both servers are running.',
+    };
+  }
+}

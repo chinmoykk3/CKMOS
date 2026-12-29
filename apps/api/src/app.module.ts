@@ -28,6 +28,7 @@ import { WorkflowsService } from './modules/workflows/workflows.service';
 import { OutboxRouterService } from './modules/workflows/outbox-router.service';
 import { NotificationsController } from './modules/notifications/notifications.controller';
 import { NotificationsService } from './modules/notifications/notifications.service';
+import { AssistantController } from './modules/assistant/assistant.controller';
 
 @Module({
   imports: [
@@ -50,6 +51,7 @@ import { NotificationsService } from './modules/notifications/notifications.serv
     AuditController,
     WorkflowsController,
     NotificationsController,
+    AssistantController,
   ],
   providers: [
     {

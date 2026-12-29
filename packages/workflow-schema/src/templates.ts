@@ -152,4 +152,125 @@ export const STARTER_WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
       ],
     },
   },
+  {
+    slug: 'admission-doc-followup',
+    title: 'Admission Document Follow-Up',
+    description:
+      'When an application document is uploaded, route uncertain or missing items to human review and notify the applicant.',
+    graph: {
+      name: 'Admission Document Follow-Up',
+      nodes: [
+        {
+          id: 'n-trigger',
+          type: 'trigger',
+          label: 'Document uploaded',
+          config: { eventType: 'document.uploaded' },
+        },
+        {
+          id: 'n-review',
+          type: 'action',
+          label: 'Queue document for human review',
+          config: { actionType: 'document.queue_review', queue: 'admissions' },
+        },
+        {
+          id: 'n-notify',
+          type: 'action',
+          label: 'Notify admission officer',
+          config: { actionType: 'notification.send_email', template: 'admission-doc-review-v1' },
+        },
+        {
+          id: 'n-end',
+          type: 'end',
+          label: 'Done',
+          config: {},
+        },
+      ],
+      edges: [
+        { id: 'e1', source: 'n-trigger', target: 'n-review' },
+        { id: 'e2', source: 'n-review', target: 'n-notify' },
+        { id: 'e3', source: 'n-notify', target: 'n-end' },
+      ],
+    },
+  },
+  {
+    slug: 'faculty-leave-approval',
+    title: 'Faculty Leave Approval',
+    description:
+      'Routes a submitted faculty leave request to HOD approval before notifying affected classes.',
+    graph: {
+      name: 'Faculty Leave Approval',
+      nodes: [
+        {
+          id: 'n-trigger',
+          type: 'trigger',
+          label: 'Leave requested',
+          config: { eventType: 'leave.requested' },
+        },
+        {
+          id: 'n-approve',
+          type: 'approval',
+          label: 'HOD leave approval',
+          config: { approverRole: 'HOD', escalationHours: 24 },
+        },
+        {
+          id: 'n-notify',
+          type: 'action',
+          label: 'Notify affected class',
+          config: { actionType: 'notification.send_push', template: 'class-rescheduled-v1' },
+        },
+        {
+          id: 'n-end',
+          type: 'end',
+          label: 'Done',
+          config: {},
+        },
+      ],
+      edges: [
+        { id: 'e1', source: 'n-trigger', target: 'n-approve' },
+        { id: 'e2', source: 'n-approve', target: 'n-notify', conditionBranch: 'true' },
+        { id: 'e3', source: 'n-approve', target: 'n-end', conditionBranch: 'false' },
+        { id: 'e4', source: 'n-notify', target: 'n-end' },
+      ],
+    },
+  },
+  {
+    slug: 'scheduled-department-report',
+    title: 'Scheduled Department Report',
+    description:
+      'Generates a periodic department attendance and fee summary report and dispatches it to authorized leadership.',
+    graph: {
+      name: 'Scheduled Department Report',
+      nodes: [
+        {
+          id: 'n-trigger',
+          type: 'trigger',
+          label: 'Monthly cron schedule',
+          config: { eventType: 'schedule.cron', cron: '0 8 1 * *' },
+        },
+        {
+          id: 'n-report',
+          type: 'action',
+          label: 'Queue department summary report',
+          config: { actionType: 'report.queue', reportKey: 'department-monthly-v1' },
+        },
+        {
+          id: 'n-notify',
+          type: 'action',
+          label: 'Deliver report notification',
+          config: { actionType: 'notification.send_email', template: 'dept-report-ready-v1' },
+        },
+        {
+          id: 'n-end',
+          type: 'end',
+          label: 'Done',
+          config: {},
+        },
+      ],
+      edges: [
+        { id: 'e1', source: 'n-trigger', target: 'n-report' },
+        { id: 'e2', source: 'n-report', target: 'n-notify' },
+        { id: 'e3', source: 'n-notify', target: 'n-end' },
+      ],
+    },
+  },
 ];

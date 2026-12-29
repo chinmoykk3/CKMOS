@@ -3,11 +3,8 @@ import { ApiBearerAuth, ApiQuery, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { CurrentActor, RequirePermissions } from '../auth/auth.decorators';
 import type { AuthActor } from '../auth/rbac.policy';
-import {
-  DecideApprovalDto,
-  SimulateWorkflowDto,
-  ValidateWorkflowGraphDto,
-} from './dto/workflow.dto';
+import { ValidateWorkflowGraphDto, SimulateWorkflowDto, DecideApprovalDto } from './dto/workflow.dto';
+import { OutboxRouterService } from './outbox-router.service';
 import { WorkflowsService } from './workflows.service';
 
 @ApiTags('workflows')
@@ -15,7 +12,10 @@ import { WorkflowsService } from './workflows.service';
 @RequirePermissions('workflow:manage')
 @Controller('workflows')
 export class WorkflowsController {
-  constructor(private readonly workflows: WorkflowsService) {}
+  constructor(
+    private readonly workflows: WorkflowsService,
+    private readonly outboxRouter: OutboxRouterService,
+  ) {}
 
   @Get('templates')
   listTemplates() {
@@ -91,5 +91,11 @@ export class WorkflowsController {
       req.requestId,
       tenant,
     );
+  }
+
+  @Post('process-outbox')
+  @ApiQuery({ name: 'tenant', required: false })
+  processOutbox(@Query('tenant') tenant?: string) {
+    return this.outboxRouter.processOutbox(tenant);
   }
 }
