@@ -195,3 +195,43 @@ export interface CreateWebhookSubscriptionResponse {
   /** Returned once on creation so the institution can verify X-CKMOS-Signature (e.g., in standalone n8n). */
   signingSecret: string;
 }
+
+export type InvoiceStatus = 'ISSUED' | 'PARTIAL' | 'PAID' | 'OVERDUE' | 'CANCELLED';
+
+export interface FeeInvoiceDto {
+  id: string;
+  invoiceNo: string;
+  studentId: string;
+  registrationNumber: string;
+  studentName: string;
+  feeHeadCode: string;
+  amountPaise: string;
+  paidPaise: string;
+  balancePaise: string;
+  displayAmount: string;
+  displayPaid: string;
+  displayBalance: string;
+  currency: string;
+  dueDate: string;
+  status: InvoiceStatus;
+  createdAt: string;
+}
+
+export interface BulkInvoiceResultDto {
+  dryRun: boolean;
+  matchedStudents: number;
+  createdCount: number;
+  totalAmountPaise: string;
+  displayTotalAmount: string;
+}
+
+export interface VerifyPaymentResultDto {
+  paymentId: string;
+  referenceNo: string;
+  invoiceId: string;
+  invoiceStatus: InvoiceStatus;
+  appliedPaise: string;
+  displayApplied: string;
+  duplicateReplay: boolean;
+  verifiedAt: string;
+}
