@@ -131,7 +131,7 @@ async function main() {
     },
   });
 
-  await prisma.academicTerm.upsert({
+  const term = await prisma.academicTerm.upsert({
     where: { tenantId_code: { tenantId: tenant.id, code: '2026-ODD' } },
     update: {},
     create: {
@@ -144,6 +144,54 @@ async function main() {
       isCurrent: true,
     },
   });
+
+  // Seed core courses, section, and course offerings for attendance/timetable dropdowns
+  const sectionA = await prisma.section.upsert({
+    where: { tenantId_code: { tenantId: tenant.id, code: 'SEC-A' } },
+    update: {},
+    create: { tenantId: tenant.id, code: 'SEC-A', capacity: 60 },
+  });
+
+  const offeringSpecs = [
+    { prog: programmes[0], code: 'CS101', title: 'Data Structures & Algorithms', credits: 4 },
+    { prog: programmes[1], code: 'EC101', title: 'Digital Signals & Systems', credits: 4 },
+    { prog: programmes[2], code: 'ME101', title: 'Engineering Thermodynamics', credits: 3 },
+  ];
+
+  const offerings = [];
+  for (const spec of offeringSpecs) {
+    const course = await prisma.course.upsert({
+      where: { tenantId_code: { tenantId: tenant.id, code: spec.code } },
+      update: {},
+      create: {
+        tenantId: tenant.id,
+        programmeId: spec.prog.id,
+        code: spec.code,
+        title: spec.title,
+        credits: spec.credits,
+        semester: 1,
+      },
+    });
+    const offering = await prisma.courseOffering.upsert({
+      where: {
+        tenantId_courseId_termId_sectionId: {
+          tenantId: tenant.id,
+          courseId: course.id,
+          termId: term.id,
+          sectionId: sectionA.id,
+        },
+      },
+      update: {},
+      create: {
+        tenantId: tenant.id,
+        courseId: course.id,
+        termId: term.id,
+        sectionId: sectionA.id,
+        capacity: 60,
+      },
+    });
+    offerings.push(offering);
+  }
 
   // Seed students in bounded chunks for speed and low memory
   const existingCount = await prisma.student.count({ where: { tenantId: tenant.id } });
@@ -207,6 +255,41 @@ async function main() {
         };
       });
       await prisma.feeInvoice.createMany({ data: invoiceRows, skipDuplicates: true });
+    }
+
+    // Seed 45 days of synthetic attendance sessions for the primary course offering so the Heatmap lights up
+    const sampleRoster = students.slice(0, Math.min(60, students.length));
+    const existingSessions = await prisma.attendanceSession.count({
+      where: { tenantId: tenant.id },
+    });
+    if (existingSessions === 0 && offerings.length > 0 && sampleRoster.length > 0) {
+      const today = new Date();
+      for (let daysAgo = 44; daysAgo >= 0; daysAgo--) {
+        const date = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - daysAgo));
+        const dayOfWeek = date.getUTCDay();
+        if (dayOfWeek === 0) continue; // skip Sundays
+        const session = await prisma.attendanceSession.create({
+          data: {
+            tenantId: tenant.id,
+            courseOfferingId: offerings[0].id,
+            sessionDate: date,
+            slotNumber: 1,
+          },
+        });
+        await prisma.attendanceRecord.createMany({
+          data: sampleRoster.map((student) => {
+            const roll = rand();
+            const status = roll < 0.8 ? 'PRESENT' : roll < 0.86 ? 'LATE' : roll < 0.9 ? 'EXCUSED' : 'ABSENT';
+            return {
+              tenantId: tenant.id,
+              sessionId: session.id,
+              studentId: student.id,
+              status,
+            };
+          }),
+          skipDuplicates: true,
+        });
+      }
     }
 
     await prisma.auditEvent.create({

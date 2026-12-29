@@ -52,6 +52,9 @@ model Tenant {
   idempotencyKeys     IdempotencyKey[]
   webhookSubscriptions WebhookSubscription[]
   webhookDeliveries    WebhookDelivery[]
+  exams                Exam[]
+  marksEntries         MarksEntry[]
+  resultPublications   ResultPublication[]
 }
 
 model TenantDomain {
@@ -305,6 +308,7 @@ model CourseOffering {
   term               AcademicTerm        @relation(fields: [termId], references: [id], onDelete: Restrict)
   section            Section             @relation(fields: [sectionId], references: [id], onDelete: Restrict)
   attendanceSessions AttendanceSession[]
+  exams              Exam[]
 
   @@unique([tenantId, courseId, termId, sectionId])
   @@index([tenantId, termId])
@@ -333,6 +337,7 @@ model Student {
   enrollments       StudentEnrollment[]
   attendanceRecords AttendanceRecord[]
   invoices          FeeInvoice[]
+  marksEntries      MarksEntry[]
 
   @@unique([tenantId, registrationNumber])
   @@index([tenantId, departmentId, status])
@@ -646,4 +651,62 @@ model WebhookDelivery {
 
   @@index([tenantId, status, createdAt])
   @@index([subscriptionId, createdAt])
+}
+
+// ---------- EXAMINATIONS (APPROVAL-GATED PUBLICATION) ----------
+
+model Exam {
+  id               String   @id @default(uuid())
+  tenantId         String
+  courseOfferingId String
+  title            String
+  examDate         DateTime @db.Date
+  maxMarks         Decimal  @db.Decimal(6, 2)
+  status           String   @default("DRAFT") // DRAFT | SUBMITTED | APPROVED | PUBLISHED
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  tenant         Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  courseOffering CourseOffering      @relation(fields: [courseOfferingId], references: [id], onDelete: Restrict)
+  marksEntries   MarksEntry[]
+  publications   ResultPublication[]
+
+  @@index([tenantId, courseOfferingId])
+  @@index([tenantId, status, examDate])
+}
+
+model MarksEntry {
+  id            String   @id @default(uuid())
+  tenantId      String
+  examId        String
+  studentId     String
+  marksObtained Decimal  @db.Decimal(6, 2)
+  letterGrade   String
+  gradePoint    Decimal  @db.Decimal(4, 2)
+  recordedById  String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  exam    Exam    @relation(fields: [examId], references: [id], onDelete: Cascade)
+  student Student @relation(fields: [studentId], references: [id], onDelete: Restrict)
+
+  @@unique([examId, studentId])
+  @@index([tenantId, studentId])
+}
+
+model ResultPublication {
+  id            String   @id @default(uuid())
+  tenantId      String
+  examId        String
+  version       Int
+  approvedById  String?
+  publishedById String?
+  publishedAt   DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  exam   Exam   @relation(fields: [examId], references: [id], onDelete: Cascade)
+
+  @@unique([examId, version])
+  @@index([tenantId, examId])
 }

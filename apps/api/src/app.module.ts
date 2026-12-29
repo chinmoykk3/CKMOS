@@ -20,6 +20,8 @@ import { FinanceController } from './modules/finance/finance.controller';
 import { FinanceService } from './modules/finance/finance.service';
 import { AcademicsController } from './modules/academics/academics.controller';
 import { AcademicsService } from './modules/academics/academics.service';
+import { ExaminationsController } from './modules/examinations/examinations.controller';
+import { ExaminationsService } from './modules/examinations/examinations.service';
 
 @Module({
   imports: [
@@ -38,6 +40,7 @@ import { AcademicsService } from './modules/academics/academics.service';
     AttendanceController,
     WebhooksController,
     FinanceController,
+    ExaminationsController,
   ],
   providers: [
     {
@@ -53,6 +56,7 @@ import { AcademicsService } from './modules/academics/academics.service';
     WebhooksService,
     OutboxDispatcherService,
     FinanceService,
+    ExaminationsService,
   ],
 })
 export class AppModule {}

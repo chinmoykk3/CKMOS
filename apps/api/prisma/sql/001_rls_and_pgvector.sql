@@ -38,7 +38,10 @@ DECLARE
     'OutboxEvent',
     'IdempotencyKey',
     'WebhookSubscription',
-    'WebhookDelivery'
+    'WebhookDelivery',
+    'Exam',
+    'MarksEntry',
+    'ResultPublication'
   ];
 BEGIN
   FOREACH tbl IN ARRAY tenant_tables LOOP

@@ -258,3 +258,27 @@ export interface CourseOfferingDto {
   sectionCode: string;
   capacity: number;
 }
+
+export type ResultPublicationStatus = 'DRAFT' | 'SUBMITTED' | 'APPROVED' | 'PUBLISHED';
+
+export interface GradeBand {
+  minPercent: number;
+  letter: string;
+  gradePoint: number;
+}
+
+export interface ExamDto {
+  id: string;
+  courseOfferingId: string;
+  title: string;
+  examDate: string;
+  maxMarks: number;
+  status: ResultPublicationStatus;
+  submittedCount: number;
+  publishedAt: string | null;
+}
+
+export interface SubmitMarksEntryRequest {
+  studentId: string;
+  marksObtained: number;
+}
