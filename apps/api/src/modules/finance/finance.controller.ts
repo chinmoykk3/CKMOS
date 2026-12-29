@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Post, Query, Req } from '@nestjs/common';
-import { ApiQuery, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiQuery, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import type {
   BulkInvoiceResultDto,
@@ -7,6 +7,7 @@ import type {
   PaginatedResponse,
   VerifyPaymentResultDto,
 } from '@ckmos/shared-types';
+import { RequirePermissions } from '../auth/auth.decorators';
 import {
   BulkGenerateInvoicesDto,
   ListInvoicesQueryDto,
@@ -15,16 +16,19 @@ import {
 import { FinanceService } from './finance.service';
 
 @ApiTags('finance')
+@ApiBearerAuth()
 @Controller('finance')
 export class FinanceController {
   constructor(private readonly finance: FinanceService) {}
 
   @Get('invoices')
+  @RequirePermissions('finance:read')
   listInvoices(@Query() query: ListInvoicesQueryDto): Promise<PaginatedResponse<FeeInvoiceDto>> {
     return this.finance.listInvoices(query);
   }
 
   @Post('invoices/bulk-generate')
+  @RequirePermissions('finance:invoice_generate')
   @ApiQuery({ name: 'tenant', required: false, description: 'Dev-only tenant slug override' })
   bulkGenerateInvoices(
     @Body() dto: BulkGenerateInvoicesDto,
@@ -35,6 +39,7 @@ export class FinanceController {
   }
 
   @Post('payments/verify')
+  @RequirePermissions('finance:payment_verify')
   @ApiQuery({ name: 'tenant', required: false, description: 'Dev-only tenant slug override' })
   verifyPayment(
     @Body() dto: VerifyPaymentDto,

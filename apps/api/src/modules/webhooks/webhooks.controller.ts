@@ -1,10 +1,11 @@
 import { Body, Controller, Get, Param, Post, Query, Req } from '@nestjs/common';
-import { ApiQuery, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiQuery, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import type {
   CreateWebhookSubscriptionResponse,
   WebhookSubscriptionDto,
 } from '@ckmos/shared-types';
+import { RequirePermissions } from '../auth/auth.decorators';
 import {
   CreateWebhookSubscriptionDto,
   ListWebhookDeliveriesQueryDto,
@@ -12,6 +13,8 @@ import {
 import { WebhooksService } from './webhooks.service';
 
 @ApiTags('webhooks')
+@ApiBearerAuth()
+@RequirePermissions('webhook:manage')
 @Controller('webhooks')
 export class WebhooksController {
   constructor(private readonly webhooks: WebhooksService) {}

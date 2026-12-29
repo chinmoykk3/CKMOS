@@ -1,10 +1,11 @@
 import { Body, Controller, Get, Post, Query, Req } from '@nestjs/common';
-import { ApiQuery, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiQuery, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import type {
   AttendanceSessionSummaryDto,
   PaginatedResponse,
 } from '@ckmos/shared-types';
+import { RequirePermissions } from '../auth/auth.decorators';
 import { AttendanceService } from './attendance.service';
 import {
   ListAttendanceSessionsQueryDto,
@@ -12,11 +13,13 @@ import {
 } from './dto/attendance.dto';
 
 @ApiTags('attendance')
+@ApiBearerAuth()
 @Controller('attendance')
 export class AttendanceController {
   constructor(private readonly attendance: AttendanceService) {}
 
   @Post('sessions/batch')
+  @RequirePermissions('attendance:write')
   @ApiQuery({ name: 'tenant', required: false, description: 'Dev-only tenant slug override' })
   submitBatch(
     @Body() dto: SubmitBatchAttendanceDto,
@@ -27,6 +30,7 @@ export class AttendanceController {
   }
 
   @Get('sessions')
+  @RequirePermissions('attendance:read')
   listSessions(
     @Query() query: ListAttendanceSessionsQueryDto,
   ): Promise<PaginatedResponse<AttendanceSessionSummaryDto>> {
