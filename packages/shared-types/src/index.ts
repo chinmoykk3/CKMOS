@@ -152,3 +152,28 @@ export interface AttendanceSessionSummaryDto {
   attendancePercent: number;
   createdAt: string;
 }
+
+export const ALLOWED_WEBHOOK_EVENTS = [
+  'attendance.updated',
+  'student.created',
+  'invoice.issued',
+  'payment.verified',
+  'result.published',
+] as const;
+
+export type WebhookEventType = (typeof ALLOWED_WEBHOOK_EVENTS)[number];
+
+export interface WebhookSubscriptionDto {
+  id: string;
+  name: string;
+  targetUrl: string;
+  events: string[];
+  isActive: boolean;
+  createdAt: string;
+}
+
+export interface CreateWebhookSubscriptionResponse {
+  subscription: WebhookSubscriptionDto;
+  /** Returned once on creation so the institution can verify X-CKMOS-Signature (e.g., in standalone n8n). */
+  signingSecret: string;
+}

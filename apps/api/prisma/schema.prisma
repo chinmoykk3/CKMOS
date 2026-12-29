@@ -50,6 +50,8 @@ model Tenant {
   auditEvents         AuditEvent[]
   outboxEvents        OutboxEvent[]
   idempotencyKeys     IdempotencyKey[]
+  webhookSubscriptions WebhookSubscription[]
+  webhookDeliveries    WebhookDelivery[]
 }
 
 model TenantDomain {
@@ -606,4 +608,42 @@ model IdempotencyKey {
 
   @@unique([tenantId, scope, key])
   @@index([expiresAt])
+}
+
+// Signed outgoing webhooks for connecting external tools (e.g., a university's own standalone n8n)
+model WebhookSubscription {
+  id         String   @id @default(uuid())
+  tenantId   String
+  name       String
+  targetUrl  String
+  events     String[]
+  secretEnc  String   // AES-256-GCM encrypted signing secret
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  tenant     Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  deliveries WebhookDelivery[]
+
+  @@index([tenantId, isActive])
+}
+
+model WebhookDelivery {
+  id             String    @id @default(uuid())
+  tenantId       String
+  subscriptionId String
+  outboxEventId  String?
+  eventType      String
+  status         String    @default("PENDING") // PENDING | SUCCEEDED | FAILED
+  attempts       Int       @default(0)
+  httpStatus     Int?
+  lastError      String?
+  deliveredAt    DateTime?
+  createdAt      DateTime  @default(now())
+
+  tenant       Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  subscription WebhookSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, status, createdAt])
+  @@index([subscriptionId, createdAt])
 }

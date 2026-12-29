@@ -36,7 +36,9 @@ DECLARE
     'WorkflowExecution',
     'AuditEvent',
     'OutboxEvent',
-    'IdempotencyKey'
+    'IdempotencyKey',
+    'WebhookSubscription',
+    'WebhookDelivery'
   ];
 BEGIN
   FOREACH tbl IN ARRAY tenant_tables LOOP

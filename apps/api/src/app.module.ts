@@ -10,6 +10,8 @@ import { StudentsController } from './modules/students/students.controller';
 import { StudentsService } from './modules/students/students.service';
 import { AttendanceController } from './modules/attendance/attendance.controller';
 import { AttendanceService } from './modules/attendance/attendance.service';
+import { WebhooksController } from './modules/webhooks/webhooks.controller';
+import { WebhooksService } from './modules/webhooks/webhooks.service';
 
 @Module({
   imports: [
@@ -24,6 +26,7 @@ import { AttendanceService } from './modules/attendance/attendance.service';
     OverviewController,
     StudentsController,
     AttendanceController,
+    WebhooksController,
   ],
   providers: [
     TenantService,
@@ -31,6 +34,7 @@ import { AttendanceService } from './modules/attendance/attendance.service';
     OverviewService,
     StudentsService,
     AttendanceService,
+    WebhooksService,
   ],
 })
 export class AppModule {}
