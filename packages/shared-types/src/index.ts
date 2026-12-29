@@ -125,6 +125,24 @@ export interface CreateStudentRequest {
   semester: number;
 }
 
+export interface BulkStudentImportRowError {
+  rowNumber: number; // 1-indexed data row (excluding header)
+  registrationNumber?: string;
+  code: string;
+  message: string;
+}
+
+export interface BulkStudentImportResultDto {
+  dryRun: boolean;
+  totalRows: number;
+  validCount: number;
+  createdCount: number;
+  skippedDuplicateCount: number;
+  errorCount: number;
+  errors: BulkStudentImportRowError[];
+  hasMoreErrors: boolean;
+}
+
 export type AttendanceStatus = 'PRESENT' | 'ABSENT' | 'EXCUSED' | 'LATE';
 
 export interface BatchAttendanceEntry {

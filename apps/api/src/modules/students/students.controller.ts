@@ -1,8 +1,16 @@
 import { Body, Controller, Get, Param, Post, Query, Req } from '@nestjs/common';
-import { ApiTags } from '@nestjs/swagger';
+import { ApiQuery, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
-import type { PaginatedResponse, StudentSummaryDto } from '@ckmos/shared-types';
-import { CreateStudentDto, ListStudentsQueryDto } from './dto/student.dto';
+import type {
+  BulkStudentImportResultDto,
+  PaginatedResponse,
+  StudentSummaryDto,
+} from '@ckmos/shared-types';
+import {
+  BulkImportStudentsDto,
+  CreateStudentDto,
+  ListStudentsQueryDto,
+} from './dto/student.dto';
 import { StudentsService } from './students.service';
 
 @ApiTags('students')
@@ -21,6 +29,16 @@ export class StudentsController {
     @Query('tenant') tenant?: string,
   ): Promise<StudentSummaryDto> {
     return this.students.getById(id, tenant);
+  }
+
+  @Post('bulk-import')
+  @ApiQuery({ name: 'tenant', required: false, description: 'Dev-only tenant slug override' })
+  bulkImport(
+    @Body() dto: BulkImportStudentsDto,
+    @Req() req: Request & { requestId?: string },
+    @Query('tenant') tenant?: string,
+  ): Promise<BulkStudentImportResultDto> {
+    return this.students.bulkImport(dto, req.requestId, tenant);
   }
 
   @Post()

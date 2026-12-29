@@ -1,5 +1,15 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsEmail, IsInt, IsOptional, IsString, IsUUID, Max, Min, MinLength } from 'class-validator';
+import {
+  IsBoolean,
+  IsEmail,
+  IsInt,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Max,
+  Min,
+  MinLength,
+} from 'class-validator';
 
 export class ListStudentsQueryDto {
   @ApiPropertyOptional({ description: 'Search by name, email, or registration number' })
@@ -55,4 +65,22 @@ export class CreateStudentDto {
   @Min(1)
   @Max(12)
   semester!: number;
+}
+
+export class BulkImportStudentsDto {
+  @ApiProperty({
+    description:
+      'CSV text with headers: registrationNumber,fullName,email,departmentCode,programmeCode,semester',
+  })
+  @IsString()
+  @MinLength(1)
+  csvContent!: string;
+
+  @ApiPropertyOptional({
+    default: true,
+    description: 'When true, validates and returns preview/errors without writing to PostgreSQL.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  dryRun?: boolean;
 }

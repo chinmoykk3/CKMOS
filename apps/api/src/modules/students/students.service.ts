@@ -1,10 +1,28 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import type { PaginatedResponse, StudentSummaryDto } from '@ckmos/shared-types';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import type {
+  BulkStudentImportResultDto,
+  PaginatedResponse,
+  StudentSummaryDto,
+} from '@ckmos/shared-types';
 import { buildCursorPage, parseCursorPagination } from '../../common/pagination';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { TenantService } from '../tenancy/tenant.service';
-import { CreateStudentDto, ListStudentsQueryDto } from './dto/student.dto';
+import {
+  IMPORT_CHUNK_SIZE,
+  MAX_IMPORT_ROWS,
+  validateStudentImportCsv,
+} from './bulk-import';
+import {
+  BulkImportStudentsDto,
+  CreateStudentDto,
+  ListStudentsQueryDto,
+} from './dto/student.dto';
 
 @Injectable()
 export class StudentsService {
@@ -156,6 +174,107 @@ export class StudentsService {
         status: created.status,
         attendancePercent: null,
         createdAt: created.createdAt.toISOString(),
+      };
+    });
+  }
+
+  /**
+   * Validates and optionally imports up to 5,000 students in bounded chunks of 200.
+   * Defaults to dryRun=true so administrators review duplicates and row errors before committing.
+   */
+  async bulkImport(
+    dto: BulkImportStudentsDto,
+    requestId?: string,
+    tenantSlug?: string,
+  ): Promise<BulkStudentImportResultDto> {
+    const dryRun = dto.dryRun ?? true;
+    const tenant = await this.tenants.resolveActiveTenant(tenantSlug);
+
+    return this.prisma.withTenant(tenant.id, async (tx) => {
+      const [departments, programmes, existing] = await Promise.all([
+        tx.department.findMany({
+          where: { tenantId: tenant.id },
+          select: { id: true, code: true },
+        }),
+        tx.programme.findMany({
+          where: { tenantId: tenant.id },
+          select: { id: true, code: true, departmentId: true },
+        }),
+        tx.student.findMany({
+          where: { tenantId: tenant.id },
+          select: { registrationNumber: true },
+        }),
+      ]);
+
+      const validation = validateStudentImportCsv(dto.csvContent, {
+        departmentsByCode: new Map(departments.map((d) => [d.code.toUpperCase(), d.id])),
+        programmesByCode: new Map(
+          programmes.map((p) => [
+            p.code.toUpperCase(),
+            { id: p.id, departmentId: p.departmentId },
+          ]),
+        ),
+        existingRegNumbers: new Set(existing.map((e) => e.registrationNumber)),
+      });
+
+      if (validation.missingHeaders.length > 0) {
+        throw new BadRequestException({
+          code: 'MISSING_CSV_HEADERS',
+          message: `Missing required CSV headers: ${validation.missingHeaders.join(', ')}.`,
+        });
+      }
+
+      if (validation.exceedsLimit) {
+        throw new BadRequestException({
+          code: 'CSV_ROW_LIMIT_EXCEEDED',
+          message: `CSV has ${validation.totalRows} rows. Split into batches of at most ${MAX_IMPORT_ROWS} rows.`,
+        });
+      }
+
+      let createdCount = 0;
+      if (!dryRun && validation.validRows.length > 0) {
+        for (let offset = 0; offset < validation.validRows.length; offset += IMPORT_CHUNK_SIZE) {
+          const chunk = validation.validRows.slice(offset, offset + IMPORT_CHUNK_SIZE);
+          const inserted = await tx.student.createMany({
+            data: chunk.map((row) => ({ ...row, tenantId: tenant.id })),
+            skipDuplicates: true,
+          });
+          createdCount += inserted.count;
+        }
+
+        await this.audit.record(tx, {
+          tenantId: tenant.id,
+          action: 'STUDENT_BULK_IMPORTED',
+          entityType: 'Student',
+          entityId: tenant.id,
+          metadata: {
+            totalRows: validation.totalRows,
+            createdCount,
+            skippedDuplicateCount: validation.skippedDuplicateCount,
+            errorCount: validation.errorCount,
+          },
+          requestId,
+        });
+
+        await tx.outboxEvent.create({
+          data: {
+            tenantId: tenant.id,
+            eventType: 'student.created',
+            correlationId: requestId || tenant.id,
+            payload: { bulk: true, createdCount },
+          },
+        });
+      }
+
+      return {
+        dryRun,
+        totalRows: validation.totalRows,
+        validCount: validation.validRows.length,
+        createdCount,
+        skippedDuplicateCount: validation.skippedDuplicateCount,
+        errorCount: validation.errorCount,
+        errors: validation.errors,
+        hasMoreErrors: validation.hasMoreErrors,
       };
     });
   }
