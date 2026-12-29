@@ -1,4 +1,4 @@
-# CKMOS — Automation-First University ERP
+# CKMOS — Automation-University ERP
 
 CKMOS is a configurable university operations platform designed for single-institution deployments and multi-university SaaS. It connects academic administration, student services, finance, examinations, communications, workflow automation, and AI assistance in one governed system.
 
@@ -21,7 +21,7 @@ CKMOS should reduce repetitive administrative work while making university opera
 ## Core capabilities
 
 | Area | Capabilities |
-|---|---|
+| --- | --- |
 | Platform | Tenants, campuses, departments, identity, RBAC, audit, configuration |
 | Student lifecycle | Applications, admissions, profiles, enrollment, documents, academic history |
 | Academics | Programmes, courses, terms, sections, timetable, attendance |
@@ -43,7 +43,7 @@ CKMOS should reduce repetitive administrative work while making university opera
 ## Recommended technology stack
 
 | Layer | Technology |
-|---|---|
+| --- | --- |
 | Web | Next.js, React, TypeScript |
 | Mobile | React Native, Expo, TypeScript |
 | Desktop | Tauri shell around the web experience (initially online-first) |
@@ -63,7 +63,7 @@ The workflow engine is a first-party product capability backed initially by pers
 ## Documentation
 
 | File | Purpose |
-|---|---|
+| --- | --- |
 | [`brain.md`](brain.md) | Product context, fixed decisions, coding-agent rules, domain boundaries |
 | [`architecture.md`](architecture.md) | System architecture, tenancy, services, data model, API, security, automation and AI design |
 | [`design.md`](design.md) | UX principles, visual system, navigation, role dashboards, components and accessibility |
