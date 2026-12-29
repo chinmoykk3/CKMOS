@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation';
 
 const NAV_ITEMS = [
   { href: '/', label: 'Overview', mobileLabel: 'Home' },
+  { href: '/faculty', label: 'Faculty', mobileLabel: 'Staff' },
   { href: '/students', label: 'Students', mobileLabel: 'Students' },
   { href: '/attendance', label: 'Attendance', mobileLabel: 'Attend' },
   { href: '/examinations', label: 'Examinations', mobileLabel: 'Exams' },

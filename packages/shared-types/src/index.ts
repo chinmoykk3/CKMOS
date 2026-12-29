@@ -319,3 +319,15 @@ export interface NotificationsListResponse {
   unreadCount: number;
   pagination: CursorPaginationMeta;
 }
+
+export interface StaffProfileDto {
+  id: string;
+  employeeCode: string;
+  fullName: string;
+  email: string;
+  departmentCode: string;
+  departmentName: string;
+  designation: string;
+  isActive: boolean;
+  createdAt: string;
+}

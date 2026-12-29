@@ -5,6 +5,7 @@ import type {
   BulkStudentImportResultDto,
   CourseOfferingDto,
   CreateWebhookSubscriptionResponse,
+  DepartmentDto,
   ExamDto,
   FeeInvoiceDto,
   NotificationCategory,
@@ -12,6 +13,7 @@ import type {
   NotificationsListResponse,
   OverviewSummaryDto,
   PaginatedResponse,
+  StaffProfileDto,
   StudentSummaryDto,
   SubmitBatchAttendanceRequest,
   SubmitMarksEntryRequest,
@@ -785,5 +787,68 @@ export async function runOcrReviewApi(payload: {
       ok: false,
       error: 'Could not reach CKMOS API / AI service for OCR review.',
     };
+  }
+}
+
+export async function fetchDepartments(): Promise<
+  { ok: true; data: DepartmentDto[] } | { ok: false; error: string }
+> {
+  try {
+    const res = await fetch(`${API_BASE}/academics/departments`, { cache: 'no-store' });
+    if (!res.ok) return { ok: false, error: `API returned HTTP ${res.status}.` };
+    return { ok: true, data: (await res.json()) as DepartmentDto[] };
+  } catch {
+    return { ok: false, error: 'Could not load departments.' };
+  }
+}
+
+export async function fetchStaff(params: {
+  search?: string;
+  department?: string;
+  cursor?: string | null;
+  limit?: number;
+}): Promise<
+  { ok: true; data: PaginatedResponse<StaffProfileDto> } | { ok: false; error: string }
+> {
+  try {
+    const url = new URL(`${API_BASE}/staff`);
+    if (params.search) url.searchParams.set('search', params.search);
+    if (params.department) url.searchParams.set('department', params.department);
+    if (params.cursor) url.searchParams.set('cursor', params.cursor);
+    url.searchParams.set('limit', String(params.limit ?? 30));
+    const res = await fetch(url.toString(), { cache: 'no-store' });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true, data: (await res.json()) as PaginatedResponse<StaffProfileDto> };
+  } catch {
+    return {
+      ok: false,
+      error: 'Could not reach CKMOS API to load faculty directory.',
+    };
+  }
+}
+
+export async function createStaffApi(payload: {
+  employeeCode: string;
+  fullName: string;
+  email: string;
+  departmentId: string;
+  designation: string;
+}): Promise<{ ok: true; data: StaffProfileDto } | { ok: false; error: string }> {
+  try {
+    const res = await fetch(`${API_BASE}/staff`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true, data: (await res.json()) as StaffProfileDto };
+  } catch {
+    return { ok: false, error: 'Network error while adding faculty member.' };
   }
 }

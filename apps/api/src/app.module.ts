@@ -30,6 +30,8 @@ import { NotificationsController } from './modules/notifications/notifications.c
 import { NotificationsService } from './modules/notifications/notifications.service';
 import { AssistantController } from './modules/assistant/assistant.controller';
 import { DocumentsController } from './modules/documents/documents.controller';
+import { StaffController } from './modules/staff/staff.controller';
+import { StaffService } from './modules/staff/staff.service';
 
 @Module({
   imports: [
@@ -54,6 +56,7 @@ import { DocumentsController } from './modules/documents/documents.controller';
     NotificationsController,
     AssistantController,
     DocumentsController,
+    StaffController,
   ],
   providers: [
     {
@@ -73,6 +76,7 @@ import { DocumentsController } from './modules/documents/documents.controller';
     WorkflowsService,
     OutboxRouterService,
     NotificationsService,
+    StaffService,
   ],
 })
 export class AppModule {}

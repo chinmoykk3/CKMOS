@@ -193,6 +193,35 @@ async function main() {
     offerings.push(offering);
   }
 
+  // Seed 24 synthetic faculty/staff profiles across departments (idempotent)
+  const existingStaff = await prisma.staffProfile.count({ where: { tenantId: tenant.id } });
+  if (existingStaff === 0) {
+    const designations = [
+      'Professor & HOD',
+      'Professor',
+      'Associate Professor',
+      'Assistant Professor',
+      'Lecturer & Advisor',
+    ];
+    const staffRows = [];
+    for (let i = 0; i < 24; i++) {
+      const dept = departments[i % departments.length];
+      const first = FIRST_NAMES[(i * 3) % FIRST_NAMES.length];
+      const last = LAST_NAMES[(i * 5) % LAST_NAMES.length];
+      const designation = i < departments.length ? designations[0] : designations[1 + (i % 4)];
+      staffRows.push({
+        tenantId: tenant.id,
+        employeeCode: `FAC-${dept.code}-${String(i + 1).padStart(3, '0')}`,
+        fullName: `Dr. ${first} ${last}`,
+        email: `faculty.${first.toLowerCase()}.${last.toLowerCase()}.${i + 1}@example.edu`,
+        departmentId: dept.id,
+        designation,
+        isActive: true,
+      });
+    }
+    await prisma.staffProfile.createMany({ data: staffRows, skipDuplicates: true });
+  }
+
   // Seed students in bounded chunks for speed and low memory
   const existingCount = await prisma.student.count({ where: { tenantId: tenant.id } });
   if (existingCount >= STUDENT_COUNT) {
