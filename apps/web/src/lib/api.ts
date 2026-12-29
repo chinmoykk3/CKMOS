@@ -1,4 +1,11 @@
-import type { OverviewSummaryDto, PaginatedResponse, StudentSummaryDto } from '@ckmos/shared-types';
+import type {
+  BulkInvoiceResultDto,
+  FeeInvoiceDto,
+  OverviewSummaryDto,
+  PaginatedResponse,
+  StudentSummaryDto,
+  VerifyPaymentResultDto,
+} from '@ckmos/shared-types';
 
 const API_BASE =
   process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:4000/api/v1';
@@ -61,5 +68,91 @@ export async function fetchStudents(params: {
       error:
         'Could not reach CKMOS API at localhost:4000. Start the API and PostgreSQL to browse student records.',
     };
+  }
+}
+
+export async function fetchInvoices(params: {
+  status?: string;
+  cursor?: string | null;
+  limit?: number;
+}): Promise<
+  { ok: true; data: PaginatedResponse<FeeInvoiceDto> } | { ok: false; error: string }
+> {
+  try {
+    const url = new URL(`${API_BASE}/finance/invoices`);
+    if (params.status) url.searchParams.set('status', params.status);
+    if (params.cursor) url.searchParams.set('cursor', params.cursor);
+    url.searchParams.set('limit', String(params.limit ?? 25));
+
+    const res = await fetch(url.toString(), { cache: 'no-store' });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return {
+        ok: false,
+        error: err?.message || `API returned HTTP ${res.status}.`,
+      };
+    }
+    const data = (await res.json()) as PaginatedResponse<FeeInvoiceDto>;
+    return { ok: true, data };
+  } catch {
+    return {
+      ok: false,
+      error:
+        'Could not reach CKMOS API at localhost:4000. Start PostgreSQL and the API to view invoices.',
+    };
+  }
+}
+
+export async function bulkGenerateInvoicesApi(payload: {
+  feeHeadCode: string;
+  amountPaise: string;
+  dueDate: string;
+  departmentCode?: string;
+  dryRun: boolean;
+}): Promise<{ ok: true; data: BulkInvoiceResultDto } | { ok: false; error: string }> {
+  try {
+    const res = await fetch(`${API_BASE}/finance/invoices/bulk-generate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return {
+        ok: false,
+        error: err?.message || `API returned HTTP ${res.status}.`,
+      };
+    }
+    const data = (await res.json()) as BulkInvoiceResultDto;
+    return { ok: true, data };
+  } catch {
+    return { ok: false, error: 'Network error while generating invoices.' };
+  }
+}
+
+export async function verifyPaymentApi(payload: {
+  invoiceId: string;
+  amountPaise: string;
+  referenceNo: string;
+  providerRef: string;
+  idempotencyKey: string;
+}): Promise<{ ok: true; data: VerifyPaymentResultDto } | { ok: false; error: string }> {
+  try {
+    const res = await fetch(`${API_BASE}/finance/payments/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return {
+        ok: false,
+        error: err?.message || `API returned HTTP ${res.status}.`,
+      };
+    }
+    const data = (await res.json()) as VerifyPaymentResultDto;
+    return { ok: true, data };
+  } catch {
+    return { ok: false, error: 'Network error while verifying payment.' };
   }
 }

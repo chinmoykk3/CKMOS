@@ -7,6 +7,7 @@ import { usePathname } from 'next/navigation';
 const NAV_ITEMS = [
   { href: '/', label: 'Overview', mobileLabel: 'Home' },
   { href: '/students', label: 'Students', mobileLabel: 'Students' },
+  { href: '/finance', label: 'Finance', mobileLabel: 'Fees' },
   { href: '/workflows', label: 'Workflow Studio', mobileLabel: 'Flows' },
 ];
 
