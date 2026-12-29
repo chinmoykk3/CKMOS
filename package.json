@@ -21,5 +21,14 @@
     "db:seed": "pnpm --filter @ckmos/api db:seed",
     "infra:up": "docker compose -f infra/docker/compose.dev.yml up -d",
     "infra:down": "docker compose -f infra/docker/compose.dev.yml down"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "@nestjs/core",
+      "@prisma/client",
+      "@prisma/engines",
+      "esbuild",
+      "prisma"
+    ]
   }
 }
