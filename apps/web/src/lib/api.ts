@@ -744,3 +744,46 @@ export async function queryAssistantApi(
     };
   }
 }
+
+export interface OcrComparisonFieldView {
+  field_name: string;
+  extracted_value: string;
+  submitted_value: string | null;
+  confidence: number;
+  mismatch: boolean;
+  needs_manual_review: boolean;
+  review_reason: string | null;
+}
+
+export interface OcrReviewResponseView {
+  document_id: string;
+  decision: string;
+  has_flags: boolean;
+  auto_rejected: boolean;
+  fields: OcrComparisonFieldView[];
+}
+
+export async function runOcrReviewApi(payload: {
+  documentId: string;
+  extractedFields: Record<string, { value: string; confidence: number }>;
+  submittedForm: Record<string, string>;
+  confidenceThreshold: number;
+}): Promise<{ ok: true; data: OcrReviewResponseView } | { ok: false; error: string }> {
+  try {
+    const res = await fetch(`${API_BASE}/documents/ocr-review`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true, data: (await res.json()) as OcrReviewResponseView };
+  } catch {
+    return {
+      ok: false,
+      error: 'Could not reach CKMOS API / AI service for OCR review.',
+    };
+  }
+}

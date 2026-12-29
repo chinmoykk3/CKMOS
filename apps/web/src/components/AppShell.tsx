@@ -14,6 +14,7 @@ const NAV_ITEMS = [
   { href: '/approvals', label: 'Approvals', mobileLabel: 'Inbox' },
   { href: '/notifications', label: 'Notifications', mobileLabel: 'Alerts' },
   { href: '/assistant', label: 'Assistant', mobileLabel: 'Ask' },
+  { href: '/documents', label: 'OCR Review', mobileLabel: 'Docs' },
   { href: '/webhooks', label: 'Webhooks', mobileLabel: 'Hooks' },
   { href: '/audit', label: 'Audit Log', mobileLabel: 'Audit' },
 ];

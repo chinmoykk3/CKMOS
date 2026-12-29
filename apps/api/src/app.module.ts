@@ -29,6 +29,7 @@ import { OutboxRouterService } from './modules/workflows/outbox-router.service';
 import { NotificationsController } from './modules/notifications/notifications.controller';
 import { NotificationsService } from './modules/notifications/notifications.service';
 import { AssistantController } from './modules/assistant/assistant.controller';
+import { DocumentsController } from './modules/documents/documents.controller';
 
 @Module({
   imports: [
@@ -52,6 +53,7 @@ import { AssistantController } from './modules/assistant/assistant.controller';
     WorkflowsController,
     NotificationsController,
     AssistantController,
+    DocumentsController,
   ],
   providers: [
     {
