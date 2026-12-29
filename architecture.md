@@ -6,7 +6,7 @@ CKMOS must support multiple institutional deployment models without forking the 
 
 Primary objectives:
 
-- Support one university on dedicated infrastructure and many universities on a shared SaaS platform.
+- Support one university on dedicated infrastructure and multi-university groups under a single owner.
 - Provide web, mobile, and desktop clients over one governed API.
 - Establish a reliable source of truth for student, staff, academic, finance, and examination records.
 - Execute automations safely with durable state, retries, approvals, and audit history.
