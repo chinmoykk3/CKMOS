@@ -1,10 +1,10 @@
-# Project Brain — CampusOS University ERP
+# Project Brain — CKMOS University ERP
 
 > Living product and engineering context for developers and AI coding agents. Read this file before changing architecture, workflows, data models, permissions, or product behaviour.
 
 ## 1. Product identity
 
-- **Working name:** CampusOS (placeholder; confirm branding before public launch).
+- **Product name:** CKMOS.
 - **Product:** An advanced, automation-first university ERP and digital campus platform.
 - **Deployment promise:** One codebase supports both (a) a dedicated single-university installation and (b) a multi-university SaaS service.
 - **Clients:** Web application, mobile application, and desktop application.
@@ -208,7 +208,7 @@ A feature is not complete until it includes:
 Recommended monorepo layout:
 
 ```text
-campusos/
+ckmos/
   apps/
     web/                 # Next.js web application
     mobile/              # Expo application

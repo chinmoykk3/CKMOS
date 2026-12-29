@@ -1,8 +1,8 @@
-# CampusOS Architecture
+# CKMOS Architecture
 
 ## 1. Architecture objectives
 
-CampusOS must support multiple institutional deployment models without forking the application. The architecture should be secure, auditable, maintainable by a small-to-medium engineering team, and capable of scaling module-by-module.
+CKMOS must support multiple institutional deployment models without forking the application. The architecture should be secure, auditable, maintainable by a small-to-medium engineering team, and capable of scaling module-by-module.
 
 Primary objectives:
 

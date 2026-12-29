@@ -1,8 +1,8 @@
-# CampusOS Product and Delivery Plan
+# CKMOS Product and Delivery Plan
 
 ## 1. Executive summary
 
-CampusOS is an automation-first university ERP platform for both single-university deployments and multi-university SaaS. It will provide web, mobile, and desktop access with a premium enterprise dashboard experience.
+CKMOS is an automation-first university ERP platform for both single-university deployments and multi-university SaaS. It will provide web, mobile, and desktop access with a premium enterprise dashboard experience.
 
 The product's key differentiator is a governed visual workflow studio supported by an AI university assistant, automated approvals, scheduled reports, smart notifications, and OCR-assisted document verification.
 
@@ -51,7 +51,7 @@ Do not advertise percentage efficiency gains or measured throughput before a pil
 
 ## 4. Scale envelope and 1,000+ student readiness
 
-CampusOS should be engineered for an initial operating envelope of **1,000–5,000 active students per institution**, without requiring microservices or complex orchestration. Average daily traffic at this scale is modest; the real engineering risk is **bursty university peak events** and **hot operational tables** growing over multiple academic years.
+CKMOS should be engineered for an initial operating envelope of **1,000–5,000 active students per institution**, without requiring microservices or complex orchestration. Average daily traffic at this scale is modest; the real engineering risk is **bursty university peak events** and **hot operational tables** growing over multiple academic years.
 
 ### 4.1 Estimated data volume (planning baseline)
 

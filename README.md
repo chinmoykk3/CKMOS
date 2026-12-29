@@ -1,12 +1,12 @@
-# CampusOS — Automation-First University ERP
+# CKMOS — Automation-First University ERP
 
-**Working product name.** CampusOS is a configurable university operations platform designed for single-institution deployments and multi-university SaaS. It connects academic administration, student services, finance, examinations, communications, workflow automation, and AI assistance in one governed system.
+CKMOS is a configurable university operations platform designed for single-institution deployments and multi-university SaaS. It connects academic administration, student services, finance, examinations, communications, workflow automation, and AI assistance in one governed system.
 
 > This repository blueprint describes the planned product and architecture. It is not a claim that the application has already been implemented.
 
 ## Product vision
 
-CampusOS should reduce repetitive administrative work while making university operations more transparent and auditable. Students, faculty, HODs, administrators, and leadership each receive a role-specific workspace backed by shared, permission-controlled institutional data.
+CKMOS should reduce repetitive administrative work while making university operations more transparent and auditable. Students, faculty, HODs, administrators, and leadership each receive a role-specific workspace backed by shared, permission-controlled institutional data.
 
 ### Product commitments
 
@@ -72,7 +72,7 @@ The workflow engine is a first-party product capability backed initially by pers
 ## Proposed repository structure
 
 ```text
-campusos/
+ckmos/
   apps/
     web/                 # Next.js
     mobile/              # Expo / React Native
@@ -141,14 +141,14 @@ Use environment variables or a secret manager; never hard-code credentials.
 NODE_ENV=development
 APP_BASE_URL=http://localhost:3000
 API_BASE_URL=http://localhost:4000
-DATABASE_URL=postgresql://campusos:campusos@localhost:5432/campusos
+DATABASE_URL=postgresql://ckmos:ckmos@localhost:5432/ckmos
 REDIS_URL=redis://localhost:6379
 S3_ENDPOINT=http://localhost:9000
-S3_BUCKET=campusos-local
+S3_BUCKET=ckmos-local
 S3_ACCESS_KEY_ID=local-access-key
 S3_SECRET_ACCESS_KEY=local-secret-key
-OIDC_ISSUER_URL=http://localhost:8080/realms/campusos
-OIDC_CLIENT_ID=campusos-web
+OIDC_ISSUER_URL=http://localhost:8080/realms/ckmos
+OIDC_CLIENT_ID=ckmos-web
 AI_SERVICE_URL=http://localhost:8000
 ```
 
