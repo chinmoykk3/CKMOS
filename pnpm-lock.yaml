@@ -118,6 +118,15 @@ importers:
         specifier: ^5.7.2
         version: 5.9.3
 
+  packages/workflow-schema:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.10.2
+        version: 22.20.8
+      typescript:
+        specifier: ^5.7.2
+        version: 5.9.3
+
 packages:
 
   '@angular-devkit/core@17.3.11':
