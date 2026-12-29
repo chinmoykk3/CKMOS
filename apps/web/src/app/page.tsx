@@ -53,6 +53,7 @@ export default async function OverviewPage() {
           <StatCard
             className="col-8"
             variant="dark"
+            size="hero"
             label="Fees Collected"
             value={data ? formatMinorUnits(BigInt(data.feesCollectedPaise), data.currency) : '—'}
             context={

@@ -16,17 +16,17 @@ a {
 /* ---- Shell ---- */
 .ck-shell {
   display: grid;
-  grid-template-columns: 228px minmax(0, 1fr);
+  grid-template-columns: 216px minmax(0, 1fr);
   min-height: 100vh;
 }
 
 .ck-sidebar {
   background: var(--white);
   border-right: var(--border);
-  padding: 24px 16px;
+  padding: 20px 14px 56px;
   display: flex;
   flex-direction: column;
-  gap: 28px;
+  gap: 22px;
   position: sticky;
   top: 0;
   height: 100vh;
@@ -68,9 +68,9 @@ a {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 12px;
+  padding: 8px 12px;
   border-radius: var(--radius-sm);
-  font-size: 0.9375rem;
+  font-size: 0.875rem;
   font-weight: 500;
   color: var(--ink);
   border: 1px solid transparent;
@@ -102,7 +102,7 @@ a {
 }
 
 .ck-topbar {
-  height: 58px;
+  height: 50px;
   padding: 0 28px;
   border-bottom: var(--border);
   background: var(--ivory);
@@ -114,14 +114,14 @@ a {
 
 .ck-bento-wrap {
   width: 100%;
-  max-width: 1200px;
+  max-width: 1180px;
   margin: 0 auto;
-  padding: 36px 28px 64px;
+  padding: 22px 28px 48px;
 }
 
 .ck-workspace-wrap {
   width: 100%;
-  padding: 20px 24px 48px;
+  padding: 18px 24px 44px;
 }
 
 /* ---- 12-column Bento Grid ---- */
@@ -140,10 +140,10 @@ a {
 
 /* ---- Header block (Wrapped style) ---- */
 .ck-hero-header {
-  margin-bottom: 28px;
+  margin-bottom: 20px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
 }
 
 .ck-hero-meta {
@@ -198,17 +198,22 @@ a {
   background: var(--white);
   border: var(--border);
   border-radius: var(--radius-lg);
-  padding: 28px;
+  padding: 20px 22px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 16px;
+  gap: 10px;
   min-width: 0;
+}
+
+.ck-card-hero {
+  padding: 24px 28px;
+  gap: 12px;
 }
 
 .ck-card-compact {
   border-radius: var(--radius-md);
-  padding: 20px;
+  padding: 18px 20px;
 }
 
 .ck-card-dark {
@@ -229,14 +234,15 @@ a {
 
 .ck-card-title {
   font-family: var(--font-head);
-  font-size: 1.25rem;
+  font-size: 1.0625rem;
   font-weight: 600;
   margin: 0;
 }
 
 .ck-card-context {
-  font-size: 0.9375rem;
-  opacity: 0.82;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  opacity: 0.78;
   margin: 0;
 }
 

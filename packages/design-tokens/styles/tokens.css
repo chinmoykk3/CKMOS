@@ -18,12 +18,12 @@
   --heat-3: #4BA774;
   --heat-4: #168344;
 
-  --radius-lg: 28px;
-  --radius-md: 20px;
-  --radius-sm: 12px;
+  --radius-lg: 24px;
+  --radius-md: 16px;
+  --radius-sm: 10px;
   --border: 1px solid var(--grey);
   --shadow: 0 12px 32px rgb(23 25 24 / 0.06);
-  --gap: 20px;
+  --gap: 16px;
 
   --font-head: 'Space Grotesk', Inter, system-ui, sans-serif;
   --font-mono: 'IBM Plex Mono', 'JetBrains Mono', monospace;
@@ -73,7 +73,7 @@ body::after {
 /* Typography helpers */
 .ck-label {
   font-family: var(--font-mono);
-  font-size: 0.75rem;
+  font-size: 0.6875rem;
   font-weight: 500;
   text-transform: uppercase;
   letter-spacing: 0.12em;
@@ -81,23 +81,29 @@ body::after {
 
 .ck-meta {
   font-family: var(--font-mono);
-  font-size: 0.8125rem;
+  font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
 }
 
 .ck-key-number {
   font-family: var(--font-head);
-  font-size: clamp(3rem, 9vw, 7rem);
+  font-size: clamp(2rem, 3vw, 2.75rem);
   font-weight: 700;
-  line-height: 0.95;
-  letter-spacing: -0.04em;
+  line-height: 1.05;
+  letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums;
+}
+
+.ck-key-number-hero {
+  font-size: clamp(2.25rem, 4.4vw, 3.85rem);
+  line-height: 1.02;
+  letter-spacing: -0.035em;
 }
 
 .ck-headline {
   font-family: var(--font-head);
-  font-size: clamp(2rem, 5vw, 4rem);
+  font-size: clamp(1.75rem, 3.2vw, 2.65rem);
   font-weight: 700;
-  line-height: 1.02;
+  line-height: 1.08;
   letter-spacing: -0.03em;
 }
