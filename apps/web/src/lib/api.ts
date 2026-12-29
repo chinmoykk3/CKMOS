@@ -1,11 +1,14 @@
 import type {
+  AttendanceSessionSummaryDto,
   BulkInvoiceResultDto,
   BulkStudentImportResultDto,
+  CourseOfferingDto,
   CreateWebhookSubscriptionResponse,
   FeeInvoiceDto,
   OverviewSummaryDto,
   PaginatedResponse,
   StudentSummaryDto,
+  SubmitBatchAttendanceRequest,
   VerifyPaymentResultDto,
   WebhookSubscriptionDto,
 } from '@ckmos/shared-types';
@@ -271,5 +274,66 @@ export async function fetchWebhookDeliveries(params: {
     return { ok: true, data: (await res.json()) as PaginatedResponse<WebhookDeliveryRow> };
   } catch {
     return { ok: false, error: 'Could not load webhook deliveries.' };
+  }
+}
+
+export async function fetchAttendanceSessions(params: {
+  cursor?: string | null;
+  limit?: number;
+}): Promise<
+  { ok: true; data: PaginatedResponse<AttendanceSessionSummaryDto> } | { ok: false; error: string }
+> {
+  try {
+    const url = new URL(`${API_BASE}/attendance/sessions`);
+    if (params.cursor) url.searchParams.set('cursor', params.cursor);
+    url.searchParams.set('limit', String(params.limit ?? 20));
+    const res = await fetch(url.toString(), { cache: 'no-store' });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true, data: (await res.json()) as PaginatedResponse<AttendanceSessionSummaryDto> };
+  } catch {
+    return {
+      ok: false,
+      error:
+        'Could not reach CKMOS API at localhost:4000. Start PostgreSQL and the API to view attendance sessions.',
+    };
+  }
+}
+
+export async function submitBatchAttendanceApi(
+  payload: SubmitBatchAttendanceRequest,
+): Promise<
+  { ok: true; data: AttendanceSessionSummaryDto } | { ok: false; error: string }
+> {
+  try {
+    const res = await fetch(`${API_BASE}/attendance/sessions/batch`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true, data: (await res.json()) as AttendanceSessionSummaryDto };
+  } catch {
+    return { ok: false, error: 'Network error while submitting batch attendance.' };
+  }
+}
+
+export async function fetchCourseOfferings(): Promise<
+  { ok: true; data: CourseOfferingDto[] } | { ok: false; error: string }
+> {
+  try {
+    const res = await fetch(`${API_BASE}/academics/course-offerings`, { cache: 'no-store' });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true, data: (await res.json()) as CourseOfferingDto[] };
+  } catch {
+    return { ok: false, error: 'Could not load course offerings.' };
   }
 }
