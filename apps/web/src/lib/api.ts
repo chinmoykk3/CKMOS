@@ -7,6 +7,9 @@ import type {
   CreateWebhookSubscriptionResponse,
   ExamDto,
   FeeInvoiceDto,
+  NotificationCategory,
+  NotificationDto,
+  NotificationsListResponse,
   OverviewSummaryDto,
   PaginatedResponse,
   StudentSummaryDto,
@@ -80,6 +83,23 @@ export async function fetchStudents(params: {
   }
 }
 
+export async function fetchStudentById(
+  id: string,
+): Promise<{ ok: true; data: StudentSummaryDto } | { ok: false; error: string }> {
+  try {
+    const res = await fetch(`${API_BASE}/students/${encodeURIComponent(id)}`, {
+      cache: 'no-store',
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true, data: (await res.json()) as StudentSummaryDto };
+  } catch {
+    return { ok: false, error: 'Could not reach CKMOS API to load student profile.' };
+  }
+}
+
 export async function bulkImportStudentsApi(payload: {
   csvContent: string;
   dryRun: boolean;
@@ -103,6 +123,7 @@ export async function bulkImportStudentsApi(payload: {
 }
 
 export async function fetchInvoices(params: {
+  studentId?: string;
   status?: string;
   cursor?: string | null;
   limit?: number;
@@ -111,6 +132,7 @@ export async function fetchInvoices(params: {
 > {
   try {
     const url = new URL(`${API_BASE}/finance/invoices`);
+    if (params.studentId) url.searchParams.set('studentId', params.studentId);
     if (params.status) url.searchParams.set('status', params.status);
     if (params.cursor) url.searchParams.set('cursor', params.cursor);
     url.searchParams.set('limit', String(params.limit ?? 25));
@@ -620,5 +642,76 @@ export async function decideApprovalApi(
     return { ok: true };
   } catch {
     return { ok: false, error: 'Network error while submitting approval decision.' };
+  }
+}
+
+export async function fetchNotifications(params: {
+  unreadOnly?: boolean;
+  cursor?: string | null;
+  limit?: number;
+}): Promise<{ ok: true; data: NotificationsListResponse } | { ok: false; error: string }> {
+  try {
+    const url = new URL(`${API_BASE}/notifications`);
+    if (params.unreadOnly) url.searchParams.set('unreadOnly', 'true');
+    if (params.cursor) url.searchParams.set('cursor', params.cursor);
+    url.searchParams.set('limit', String(params.limit ?? 25));
+    const res = await fetch(url.toString(), { cache: 'no-store' });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true, data: (await res.json()) as NotificationsListResponse };
+  } catch {
+    return {
+      ok: false,
+      error:
+        'Could not reach CKMOS API at localhost:4000. Start PostgreSQL and the API to view notifications.',
+    };
+  }
+}
+
+export async function createNotificationApi(payload: {
+  recipientRole: string;
+  category: NotificationCategory;
+  title: string;
+  body: string;
+}): Promise<{ ok: true; data: NotificationDto } | { ok: false; error: string }> {
+  try {
+    const res = await fetch(`${API_BASE}/notifications`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true, data: (await res.json()) as NotificationDto };
+  } catch {
+    return { ok: false, error: 'Network error while publishing notice.' };
+  }
+}
+
+export async function markNotificationReadApi(
+  id: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const res = await fetch(`${API_BASE}/notifications/${id}/read`, { method: 'POST' });
+    if (!res.ok) return { ok: false, error: `API returned HTTP ${res.status}.` };
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'Network error while updating notification.' };
+  }
+}
+
+export async function markAllNotificationsReadApi(): Promise<
+  { ok: true } | { ok: false; error: string }
+> {
+  try {
+    const res = await fetch(`${API_BASE}/notifications/read-all`, { method: 'POST' });
+    if (!res.ok) return { ok: false, error: `API returned HTTP ${res.status}.` };
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'Network error while clearing notifications.' };
   }
 }

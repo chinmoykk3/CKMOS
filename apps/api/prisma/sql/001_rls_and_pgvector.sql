@@ -43,7 +43,8 @@ DECLARE
     'WebhookDelivery',
     'Exam',
     'MarksEntry',
-    'ResultPublication'
+    'ResultPublication',
+    'Notification'
   ];
 BEGIN
   FOREACH tbl IN ARRAY tenant_tables LOOP

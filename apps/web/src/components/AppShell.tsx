@@ -12,6 +12,7 @@ const NAV_ITEMS = [
   { href: '/finance', label: 'Finance', mobileLabel: 'Fees' },
   { href: '/workflows', label: 'Workflow Studio', mobileLabel: 'Flows' },
   { href: '/approvals', label: 'Approvals', mobileLabel: 'Inbox' },
+  { href: '/notifications', label: 'Notifications', mobileLabel: 'Alerts' },
   { href: '/webhooks', label: 'Webhooks', mobileLabel: 'Hooks' },
   { href: '/audit', label: 'Audit Log', mobileLabel: 'Audit' },
 ];

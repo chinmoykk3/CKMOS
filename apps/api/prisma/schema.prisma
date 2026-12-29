@@ -57,6 +57,7 @@ model Tenant {
   exams                Exam[]
   marksEntries         MarksEntry[]
   resultPublications   ResultPublication[]
+  notifications        Notification[]
 }
 
 model TenantDomain {
@@ -752,4 +753,24 @@ model ResultPublication {
 
   @@unique([examId, version])
   @@index([tenantId, examId])
+}
+
+// ---------- NOTIFICATIONS & NOTICES (IN-APP INBOX) ----------
+
+model Notification {
+  id            String   @id @default(uuid())
+  tenantId      String
+  recipientRole String   @default("ALL") // ALL | SUPER_ADMIN | HOD | FACULTY | STUDENT | FINANCE_OFFICER | EXAM_CONTROLLER
+  category      String   @default("NOTICE") // NOTICE | ATTENDANCE | FINANCE | EXAMINATION | WORKFLOW | SYSTEM
+  title         String
+  body          String
+  isRead        Boolean  @default(false)
+  entityType    String?
+  entityId      String?
+  createdAt     DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, isRead, createdAt])
+  @@index([tenantId, recipientRole, createdAt])
 }

@@ -293,3 +293,29 @@ export interface AuditEventDto {
   requestId: string | null;
   createdAt: string;
 }
+
+export type NotificationCategory =
+  | 'NOTICE'
+  | 'ATTENDANCE'
+  | 'FINANCE'
+  | 'EXAMINATION'
+  | 'WORKFLOW'
+  | 'SYSTEM';
+
+export interface NotificationDto {
+  id: string;
+  recipientRole: string;
+  category: NotificationCategory;
+  title: string;
+  body: string;
+  isRead: boolean;
+  entityType: string | null;
+  entityId: string | null;
+  createdAt: string;
+}
+
+export interface NotificationsListResponse {
+  data: NotificationDto[];
+  unreadCount: number;
+  pagination: CursorPaginationMeta;
+}
