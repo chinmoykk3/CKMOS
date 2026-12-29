@@ -46,7 +46,8 @@ DECLARE
     'ResultPublication',
     'Notification',
     'TimetableSlot',
-    'LeaveRequest'
+    'LeaveRequest',
+    'Document'
   ];
 BEGIN
   FOREACH tbl IN ARRAY tenant_tables LOOP

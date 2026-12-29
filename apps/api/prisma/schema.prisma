@@ -60,6 +60,7 @@ model Tenant {
   notifications        Notification[]
   timetableSlots       TimetableSlot[]
   leaveRequests        LeaveRequest[]
+  documents            Document[]
 }
 
 model TenantDomain {
@@ -422,6 +423,27 @@ model LeaveRequest {
 
   @@index([tenantId, status, createdAt])
   @@index([tenantId, staffId])
+}
+
+// ---------- DOCUMENTS (OBJECT STORAGE METADATA ONLY — NO BLOBS IN DB) ----------
+
+model Document {
+  id             String   @id @default(uuid())
+  tenantId       String
+  fileName       String
+  mimeType       String
+  sizeBytes      Int
+  checksumSha256 String?
+  storageKey     String
+  classification String   @default("CONFIDENTIAL") // PUBLIC | INTERNAL | CONFIDENTIAL | RESTRICTED
+  scanStatus     String   @default("PENDING_SCAN") // PENDING_SCAN | CLEAN | QUARANTINED
+  uploadedById   String?
+  createdAt      DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, storageKey])
+  @@index([tenantId, scanStatus, createdAt])
 }
 
 // ---------- ATTENDANCE (HIGH-VOLUME HOT TABLE) ----------

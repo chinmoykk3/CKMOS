@@ -71,6 +71,8 @@ importers:
 
   apps/desktop: {}
 
+  apps/mobile: {}
+
   apps/web:
     dependencies:
       '@ckmos/design-tokens':

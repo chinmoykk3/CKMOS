@@ -1,0 +1,56 @@
+{
+  "realm": "ckmos",
+  "enabled": true,
+  "displayName": "CKMOS University ERP",
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "roles": {
+    "realm": [
+      { "name": "SUPER_ADMIN", "description": "University Super Admin" },
+      { "name": "REGISTRAR", "description": "Registrar / Administration" },
+      { "name": "HOD", "description": "Head of Department" },
+      { "name": "FACULTY", "description": "Faculty / Teacher / Advisor" },
+      { "name": "FINANCE_OFFICER", "description": "Finance Officer" },
+      { "name": "EXAM_CONTROLLER", "description": "Examination Controller" },
+      { "name": "STUDENT", "description": "Student" },
+      { "name": "AUDITOR", "description": "Read-only Auditor" }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "ckmos-web",
+      "name": "CKMOS Web Application",
+      "enabled": true,
+      "publicClient": true,
+      "protocol": "openid-connect",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": [
+        "http://localhost:3000/*"
+      ],
+      "webOrigins": [
+        "http://localhost:3000"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      },
+      "protocolMappers": [
+        {
+          "name": "ckmos-api-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "ckmos-api",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ]
+}

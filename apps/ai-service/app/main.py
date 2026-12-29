@@ -12,6 +12,7 @@ from typing import Any
 from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 
+from app.llm_provider import synthesize_answer
 from app.policy import (
     ActorContext,
     KnowledgeChunk,
@@ -93,19 +94,12 @@ def assistant_query(req: AssistantQueryRequest) -> dict[str, Any]:
         {"chunk_id": c.chunk_id, "source_id": c.source_id, "title": c.source_title}
         for c in permitted
     ]
-    if not permitted:
-        return {
-            "answer": "No approved institutional sources matched your access permissions for this question.",
-            "citations": [],
-            "grounded": False,
-            "mode": "read_only_stub",
-        }
-
+    answer, mode = synthesize_answer(req.question, permitted)
     return {
-        "answer": f"Grounded context prepared from {len(permitted)} permitted source(s). Connect an approved LLM provider adapter to synthesize responses.",
+        "answer": answer,
         "citations": citations,
-        "grounded": True,
-        "mode": "read_only_stub",
+        "grounded": bool(permitted),
+        "mode": mode,
     }
 
 

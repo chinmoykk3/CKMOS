@@ -1,5 +1,6 @@
 import unittest
 
+from app.llm_provider import build_grounded_prompt, synthesize_answer
 from app.policy import (
     ActorContext,
     KnowledgeChunk,
@@ -88,6 +89,28 @@ class AiPolicyTests(unittest.TestCase):
         self.assertIn("low_confidence", by_name["dob"].review_reason or "")
         self.assertTrue(by_name["boardScore"].needs_manual_review)
         self.assertIn("mismatch_with_form", by_name["boardScore"].review_reason or "")
+
+    def test_grounded_prompt_and_stub_synthesis(self) -> None:
+        chunk = KnowledgeChunk(
+            chunk_id="c-1",
+            source_id="s-1",
+            source_title="Exam Policy 2026",
+            tenant_id="t-1",
+            allowed_roles=frozenset({"STUDENT"}),
+            confidentiality="public",
+            text="Minimum 75% attendance required to sit for final exams.",
+        )
+        prompt = build_grounded_prompt("What is attendance rule?", [chunk])
+        self.assertIn("Exam Policy 2026", prompt)
+        self.assertIn("75% attendance", prompt)
+
+        answer, mode = synthesize_answer("What is attendance rule?", [chunk])
+        self.assertEqual(mode, "read_only_stub")
+        self.assertIn("1 permitted source", answer)
+
+        empty_ans, empty_mode = synthesize_answer("Anything?", [])
+        self.assertEqual(empty_mode, "no_sources")
+        self.assertIn("No approved institutional sources", empty_ans)
 
 
 if __name__ == "__main__":
