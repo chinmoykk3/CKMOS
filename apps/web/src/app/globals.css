@@ -516,10 +516,12 @@ a {
     position: sticky;
     bottom: 0;
     display: flex;
-    justify-content: space-around;
+    justify-content: space-between;
+    gap: 4px;
+    overflow-x: auto;
     background: var(--white);
     border-top: var(--border);
-    padding: 8px 12px;
+    padding: 8px 10px;
     z-index: 50;
   }
   .ck-mobile-nav a {

@@ -1,14 +1,17 @@
 import type {
   AttendanceSessionSummaryDto,
+  AuditEventDto,
   BulkInvoiceResultDto,
   BulkStudentImportResultDto,
   CourseOfferingDto,
   CreateWebhookSubscriptionResponse,
+  ExamDto,
   FeeInvoiceDto,
   OverviewSummaryDto,
   PaginatedResponse,
   StudentSummaryDto,
   SubmitBatchAttendanceRequest,
+  SubmitMarksEntryRequest,
   VerifyPaymentResultDto,
   WebhookSubscriptionDto,
 } from '@ckmos/shared-types';
@@ -335,5 +338,111 @@ export async function fetchCourseOfferings(): Promise<
     return { ok: true, data: (await res.json()) as CourseOfferingDto[] };
   } catch {
     return { ok: false, error: 'Could not load course offerings.' };
+  }
+}
+
+export async function fetchExams(): Promise<
+  { ok: true; data: ExamDto[] } | { ok: false; error: string }
+> {
+  try {
+    const res = await fetch(`${API_BASE}/examinations/exams`, { cache: 'no-store' });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true, data: (await res.json()) as ExamDto[] };
+  } catch {
+    return {
+      ok: false,
+      error:
+        'Could not reach CKMOS API at localhost:4000. Start PostgreSQL and the API to manage examinations.',
+    };
+  }
+}
+
+export async function createExamApi(payload: {
+  courseOfferingId: string;
+  title: string;
+  examDate: string;
+  maxMarks: number;
+}): Promise<{ ok: true; data: ExamDto } | { ok: false; error: string }> {
+  try {
+    const res = await fetch(`${API_BASE}/examinations/exams`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true, data: (await res.json()) as ExamDto };
+  } catch {
+    return { ok: false, error: 'Network error while creating exam.' };
+  }
+}
+
+export async function submitMarksApi(
+  examId: string,
+  entries: SubmitMarksEntryRequest[],
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const res = await fetch(`${API_BASE}/examinations/exams/${examId}/marks`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ entries }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'Network error while submitting marks.' };
+  }
+}
+
+export async function transitionExamResultApi(
+  examId: string,
+  action: 'approve' | 'publish',
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const res = await fetch(`${API_BASE}/examinations/results/${examId}/${action}`, {
+      method: 'POST',
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: `Network error while trying to ${action} results.` };
+  }
+}
+
+export async function fetchAuditEvents(params: {
+  entityType?: string;
+  cursor?: string | null;
+  limit?: number;
+}): Promise<
+  { ok: true; data: PaginatedResponse<AuditEventDto> } | { ok: false; error: string }
+> {
+  try {
+    const url = new URL(`${API_BASE}/audit/events`);
+    if (params.entityType) url.searchParams.set('entityType', params.entityType);
+    if (params.cursor) url.searchParams.set('cursor', params.cursor);
+    url.searchParams.set('limit', String(params.limit ?? 30));
+    const res = await fetch(url.toString(), { cache: 'no-store' });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true, data: (await res.json()) as PaginatedResponse<AuditEventDto> };
+  } catch {
+    return {
+      ok: false,
+      error:
+        'Could not reach CKMOS API at localhost:4000. Start PostgreSQL and the API to view audit events.',
+    };
   }
 }

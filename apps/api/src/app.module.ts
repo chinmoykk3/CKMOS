@@ -22,6 +22,7 @@ import { AcademicsController } from './modules/academics/academics.controller';
 import { AcademicsService } from './modules/academics/academics.service';
 import { ExaminationsController } from './modules/examinations/examinations.controller';
 import { ExaminationsService } from './modules/examinations/examinations.service';
+import { AuditController } from './modules/audit/audit.controller';
 
 @Module({
   imports: [
@@ -41,6 +42,7 @@ import { ExaminationsService } from './modules/examinations/examinations.service
     WebhooksController,
     FinanceController,
     ExaminationsController,
+    AuditController,
   ],
   providers: [
     {

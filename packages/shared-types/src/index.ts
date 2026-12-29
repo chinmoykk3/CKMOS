@@ -282,3 +282,14 @@ export interface SubmitMarksEntryRequest {
   studentId: string;
   marksObtained: number;
 }
+
+export interface AuditEventDto {
+  id: string;
+  actorId: string | null;
+  action: string;
+  entityType: string;
+  entityId: string;
+  metadata: Record<string, unknown> | null;
+  requestId: string | null;
+  createdAt: string;
+}
