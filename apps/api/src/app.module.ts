@@ -8,6 +8,8 @@ import { OverviewController } from './modules/overview/overview.controller';
 import { OverviewService } from './modules/overview/overview.service';
 import { StudentsController } from './modules/students/students.controller';
 import { StudentsService } from './modules/students/students.service';
+import { AttendanceController } from './modules/attendance/attendance.controller';
+import { AttendanceService } from './modules/attendance/attendance.service';
 
 @Module({
   imports: [
@@ -17,7 +19,18 @@ import { StudentsService } from './modules/students/students.service';
     }),
     PrismaModule,
   ],
-  controllers: [HealthController, OverviewController, StudentsController],
-  providers: [TenantService, AuditService, OverviewService, StudentsService],
+  controllers: [
+    HealthController,
+    OverviewController,
+    StudentsController,
+    AttendanceController,
+  ],
+  providers: [
+    TenantService,
+    AuditService,
+    OverviewService,
+    StudentsService,
+    AttendanceService,
+  ],
 })
 export class AppModule {}

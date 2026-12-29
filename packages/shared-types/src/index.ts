@@ -124,3 +124,31 @@ export interface CreateStudentRequest {
   programmeId: string;
   semester: number;
 }
+
+export type AttendanceStatus = 'PRESENT' | 'ABSENT' | 'EXCUSED' | 'LATE';
+
+export interface BatchAttendanceEntry {
+  studentId: string;
+  status: AttendanceStatus;
+}
+
+export interface SubmitBatchAttendanceRequest {
+  courseOfferingId: string;
+  sessionDate: string; // YYYY-MM-DD
+  slotNumber: number;
+  records: BatchAttendanceEntry[];
+}
+
+export interface AttendanceSessionSummaryDto {
+  id: string;
+  courseOfferingId: string;
+  sessionDate: string;
+  slotNumber: number;
+  totalCount: number;
+  presentCount: number;
+  absentCount: number;
+  excusedCount: number;
+  lateCount: number;
+  attendancePercent: number;
+  createdAt: string;
+}

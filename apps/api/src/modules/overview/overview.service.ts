@@ -1,7 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { formatMinorUnits } from '@ckmos/design-tokens';
-import type { HeatmapPoint, OverviewSummaryDto, SegmentItem } from '@ckmos/shared-types';
+import type { OverviewSummaryDto, SegmentItem } from '@ckmos/shared-types';
 import { PrismaService } from '../../prisma/prisma.service';
+import { buildAttendanceHeatmap } from '../attendance/attendance.calc';
 import { TenantService } from '../tenancy/tenant.service';
 
 @Injectable()
@@ -76,8 +77,32 @@ export class OverviewService {
         };
       });
 
-      // Placeholder activity series until attendance session history is populated
-      const heatmap: HeatmapPoint[] = [];
+      // Aggregated daily attendance heatmap (last 365 days max, single SQL query)
+      const sinceDate = new Date();
+      sinceDate.setUTCDate(sinceDate.getUTCDate() - 365);
+
+      const dailyRows = await tx.$queryRaw<
+        Array<{ session_date: Date; attended: bigint; total: bigint }>
+      >`
+        SELECT
+          s."sessionDate" AS session_date,
+          COUNT(*) FILTER (WHERE r."status" IN ('PRESENT', 'LATE', 'EXCUSED')) AS attended,
+          COUNT(*) AS total
+        FROM "AttendanceSession" s
+        INNER JOIN "AttendanceRecord" r ON r."sessionId" = s."id"
+        WHERE s."tenantId" = ${tenant.id}
+          AND s."sessionDate" >= ${sinceDate}
+        GROUP BY s."sessionDate"
+        ORDER BY s."sessionDate" ASC
+      `;
+
+      const heatmap = buildAttendanceHeatmap(
+        dailyRows.map((row) => ({
+          date: row.session_date.toISOString().slice(0, 10),
+          attended: Number(row.attended),
+          total: Number(row.total),
+        })),
+      );
 
       return {
         tenantSlug: tenant.slug,
