@@ -23,6 +23,7 @@ import {
   fetchStaff,
   fetchTimetable,
 } from '@/lib/api';
+import { useAuth } from '@/lib/auth';
 
 const DAY_LABELS: Record<number, string> = {
   1: 'Mon',
@@ -34,6 +35,8 @@ const DAY_LABELS: Record<number, string> = {
 };
 
 export default function FacultyPage() {
+  const { session } = useAuth();
+  const isAdmin = session?.portal === 'admin';
   const [staff, setStaff] = useState<StaffProfileDto[]>([]);
   const [departments, setDepartments] = useState<DepartmentDto[]>([]);
   const [offerings, setOfferings] = useState<CourseOfferingDto[]>([]);
@@ -212,9 +215,11 @@ export default function FacultyPage() {
           <Link href="/students" className="ck-btn ck-btn-secondary">
             Advisee watchlist
           </Link>
-          <Button variant="primary" onClick={() => setShowAdd((prev) => !prev)}>
-            {showAdd ? 'Cancel' : 'Add faculty member'}
-          </Button>
+          {isAdmin && (
+            <Button variant="primary" onClick={() => setShowAdd((prev) => !prev)}>
+              {showAdd ? 'Cancel' : 'Add faculty member'}
+            </Button>
+          )}
         </div>
 
         {feedback && (
@@ -229,7 +234,7 @@ export default function FacultyPage() {
           </div>
         )}
 
-        {showAdd && (
+        {isAdmin && showAdd && (
           <form onSubmit={handleAddStaff} className="ck-card ck-card-compact" style={{ marginBottom: 18 }}>
             <div className="ck-label">Add Teacher / Faculty Profile</div>
             <div className="ck-filter-bar" style={{ marginBottom: 0 }}>

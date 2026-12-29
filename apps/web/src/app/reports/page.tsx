@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { AppShell } from '@/components/AppShell';
 import { Button } from '@/components/Button';
+import { useAuth } from '@/lib/auth';
 
 const API_BASE =
   process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:4000/api/v1';
@@ -25,17 +26,28 @@ interface ReportSummaryResponse {
 }
 
 export default function ReportsPage() {
+  const { session } = useAuth();
+  const isAdmin = session?.portal === 'admin';
+
   const [summary, setSummary] = useState<ReportSummaryResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [exporting, setExporting] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  async function loadSummary() {
+  const loadSummary = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`${API_BASE}/reports/summary`, { cache: 'no-store' });
+      const headers: HeadersInit = session?.token
+        ? { Authorization: `Bearer ${session.token}` }
+        : {};
+      const res = await fetch(`${API_BASE}/reports/summary`, {
+        cache: 'no-store',
+        headers,
+      });
       if (!res.ok) {
-        setError(`API returned HTTP ${res.status}.`);
+        const body = await res.json().catch(() => null);
+        setError(body?.message || `API returned HTTP ${res.status}.`);
       } else {
         setSummary((await res.json()) as ReportSummaryResponse);
       }
@@ -43,11 +55,42 @@ export default function ReportsPage() {
       setError('Could not reach CKMOS API to load department reports.');
     }
     setLoading(false);
-  }
+  }, [session?.token]);
 
   useEffect(() => {
-    void loadSummary();
-  }, []);
+    if (session) {
+      void loadSummary();
+    }
+  }, [session, loadSummary]);
+
+  async function downloadCsv(path: string, filename: string) {
+    setExporting(filename);
+    setError(null);
+    try {
+      const headers: HeadersInit = session?.token
+        ? { Authorization: `Bearer ${session.token}` }
+        : {};
+      const res = await fetch(`${API_BASE}${path}`, { headers });
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        setError(body?.message || `Export failed (HTTP ${res.status}).`);
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      setError('Could not download CSV export.');
+    } finally {
+      setExporting(null);
+    }
+  }
 
   return (
     <AppShell>
@@ -69,18 +112,22 @@ export default function ReportsPage() {
             </h1>
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <a
-              href={`${API_BASE}/reports/attendance-shortage.csv`}
-              className="ck-btn ck-btn-secondary"
+            <Button
+              variant="secondary"
+              disabled={exporting !== null}
+              onClick={() => void downloadCsv('/reports/attendance-shortage.csv', 'ckmos-attendance-shortage.csv')}
             >
-              Export shortage CSV
-            </a>
-            <a
-              href={`${API_BASE}/reports/fee-overdue.csv`}
-              className="ck-btn ck-btn-primary"
-            >
-              Export overdue fees CSV
-            </a>
+              {exporting === 'ckmos-attendance-shortage.csv' ? 'Exporting…' : 'Export shortage CSV'}
+            </Button>
+            {isAdmin && (
+              <Button
+                variant="primary"
+                disabled={exporting !== null}
+                onClick={() => void downloadCsv('/reports/fee-overdue.csv', 'ckmos-fee-overdue.csv')}
+              >
+                {exporting === 'ckmos-fee-overdue.csv' ? 'Exporting…' : 'Export overdue fees CSV'}
+              </Button>
+            )}
             <Button variant="secondary" onClick={() => void loadSummary()}>
               Refresh
             </Button>
@@ -88,7 +135,7 @@ export default function ReportsPage() {
         </div>
 
         <p className="ck-card-context" style={{ marginBottom: 16 }}>
-          Every sensitive CSV export is formula-injection sanitized and logged to the append-only <span className="ck-mono-id">AuditEvent</span> trail (<span className="ck-mono-id">REPORT_EXPORTED</span>).
+          Every sensitive CSV export is authenticated, formula-injection sanitized, and logged to the append-only <span className="ck-mono-id">AuditEvent</span> trail (<span className="ck-mono-id">REPORT_EXPORTED</span>).
         </p>
 
         {error && (

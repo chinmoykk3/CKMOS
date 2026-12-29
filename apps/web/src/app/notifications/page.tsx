@@ -10,6 +10,7 @@ import {
   markAllNotificationsReadApi,
   markNotificationReadApi,
 } from '@/lib/api';
+import { useAuth } from '@/lib/auth';
 
 const CATEGORIES: NotificationCategory[] = [
   'NOTICE',
@@ -23,6 +24,8 @@ const CATEGORIES: NotificationCategory[] = [
 const ROLES = ['ALL', 'STUDENT', 'FACULTY', 'HOD', 'FINANCE_OFFICER', 'EXAM_CONTROLLER'];
 
 export default function NotificationsPage() {
+  const { session } = useAuth();
+  const isAdmin = session?.portal === 'admin';
   const [items, setItems] = useState<NotificationDto[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [unreadOnly, setUnreadOnly] = useState(false);
@@ -130,7 +133,8 @@ export default function NotificationsPage() {
           </div>
         </div>
 
-        <form onSubmit={handlePublish} className="ck-card ck-card-compact" style={{ marginBottom: 18 }}>
+        {isAdmin && (
+          <form onSubmit={handlePublish} className="ck-card ck-card-compact" style={{ marginBottom: 18 }}>
           <div className="ck-label">Publish Institutional Notice</div>
           <div className="ck-filter-bar" style={{ marginBottom: 8 }}>
             <input
@@ -184,6 +188,7 @@ export default function NotificationsPage() {
             }}
           />
         </form>
+        )}
 
         {feedback && (
           <div className="ck-notice" style={{ background: 'var(--mint)' }} role="status">

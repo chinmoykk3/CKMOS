@@ -16,8 +16,11 @@ import {
   submitMarksApi,
   transitionExamResultApi,
 } from '@/lib/api';
+import { useAuth } from '@/lib/auth';
 
 export default function ExaminationsPage() {
+  const { session } = useAuth();
+  const isAdmin = session?.portal === 'admin';
   const [exams, setExams] = useState<ExamDto[]>([]);
   const [offerings, setOfferings] = useState<CourseOfferingDto[]>([]);
   const [loading, setLoading] = useState(true);
@@ -370,7 +373,7 @@ export default function ExaminationsPage() {
                               Enter marks
                             </Button>
                           )}
-                          {exam.status === 'SUBMITTED' && (
+                          {isAdmin && exam.status === 'SUBMITTED' && (
                             <Button
                               variant="secondary"
                               disabled={busy}
@@ -379,7 +382,7 @@ export default function ExaminationsPage() {
                               {busy ? '…' : 'Approve'}
                             </Button>
                           )}
-                          {exam.status === 'APPROVED' && (
+                          {isAdmin && exam.status === 'APPROVED' && (
                             <Button
                               variant="primary"
                               disabled={busy}

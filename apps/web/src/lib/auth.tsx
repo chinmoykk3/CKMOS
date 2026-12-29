@@ -35,7 +35,6 @@ const FACULTY_ALLOWED_PREFIXES = [
   '/attendance',
   '/examinations',
   '/reports',
-  '/approvals',
   '/notifications',
   '/assistant',
 ];

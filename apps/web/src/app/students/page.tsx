@@ -9,6 +9,7 @@ import type {
 import { AppShell } from '@/components/AppShell';
 import { Button } from '@/components/Button';
 import { bulkImportStudentsApi, fetchStudents } from '@/lib/api';
+import { useAuth } from '@/lib/auth';
 
 const DEPARTMENTS = ['', 'CSE', 'ECE', 'ME', 'MBA', 'BBA'];
 
@@ -19,6 +20,8 @@ const SAMPLE_CSV = [
 ].join('\n');
 
 export default function StudentsPage() {
+  const { session } = useAuth();
+  const isAdmin = session?.portal === 'admin';
   const [items, setItems] = useState<StudentSummaryDto[]>([]);
   const [search, setSearch] = useState('');
   const [department, setDepartment] = useState('');
@@ -140,16 +143,18 @@ export default function StudentsPage() {
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <span className="ck-meta">Showing {items.length} loaded record(s)</span>
-            <Button
-              variant={showImport ? 'secondary' : 'primary'}
-              onClick={() => setShowImport((prev) => !prev)}
-            >
-              {showImport ? 'Hide CSV import' : 'Import CSV'}
-            </Button>
+            {isAdmin && (
+              <Button
+                variant={showImport ? 'secondary' : 'primary'}
+                onClick={() => setShowImport((prev) => !prev)}
+              >
+                {showImport ? 'Hide CSV import' : 'Import CSV'}
+              </Button>
+            )}
           </div>
         </div>
 
-        {showImport && (
+        {isAdmin && showImport && (
           <section className="ck-card ck-card-compact" style={{ marginBottom: 18 }}>
             <div
               style={{

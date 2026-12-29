@@ -27,7 +27,7 @@ const NAV_ITEMS: NavItem[] = [
   { href: '/finance', label: 'Finance', mobileLabel: 'Fees', portals: ['admin'] },
   { href: '/reports', label: 'Reports', mobileLabel: 'Reports', portals: ['admin', 'faculty'] },
   { href: '/workflows', label: 'Workflow Studio', mobileLabel: 'Flows', portals: ['admin'] },
-  { href: '/approvals', label: 'Approvals', mobileLabel: 'Inbox', portals: ['admin', 'faculty'] },
+  { href: '/approvals', label: 'Approvals', mobileLabel: 'Inbox', portals: ['admin'] },
   { href: '/notifications', label: 'Notifications', mobileLabel: 'Alerts', portals: ['admin', 'faculty', 'student'] },
   { href: '/assistant', label: 'Assistant', mobileLabel: 'Ask', portals: ['admin', 'faculty', 'student'] },
   { href: '/documents', label: 'OCR Review', mobileLabel: 'Docs', portals: ['admin'] },
