@@ -1,4 +1,9 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import {
   STARTER_WORKFLOW_TEMPLATES,
@@ -7,9 +12,12 @@ import {
   type WorkflowTemplate,
   type WorkflowValidationResult,
 } from '@ckmos/workflow-schema';
+import { buildCursorPage, parseCursorPagination } from '../../common/pagination';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import type { AuthActor } from '../auth/rbac.policy';
 import { TenantService } from '../tenancy/tenant.service';
+import { planWorkflowRun } from './workflow-runner';
 
 @Injectable()
 export class WorkflowsService {
@@ -120,6 +128,146 @@ export class WorkflowsService {
         status: def.status,
         version: version.version,
         validation,
+      };
+    });
+  }
+
+  simulateTemplate(slug: string, payload: Record<string, unknown>) {
+    const template = STARTER_WORKFLOW_TEMPLATES.find((t) => t.slug === slug);
+    if (!template) {
+      throw new NotFoundException({
+        code: 'WORKFLOW_TEMPLATE_NOT_FOUND',
+        message: `Starter workflow template "${slug}" was not found.`,
+      });
+    }
+    return planWorkflowRun(template.graph, payload, { attendanceThresholdPct: 75 });
+  }
+
+  async listExecutions(cursorRaw?: string, limitRaw?: string, tenantSlug?: string) {
+    const tenant = await this.tenants.resolveActiveTenant(tenantSlug);
+    const { limit, cursor } = parseCursorPagination(limitRaw, cursorRaw);
+    return this.prisma.withTenant(tenant.id, async (tx) => {
+      const rows = await tx.workflowExecution.findMany({
+        where: { tenantId: tenant.id },
+        include: {
+          version: { include: { workflow: { select: { slug: true, name: true } } } },
+          _count: { select: { steps: true } },
+        },
+        orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
+        take: limit + 1,
+        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+      });
+      const page = buildCursorPage(rows, limit);
+      return {
+        data: page.data.map((ex) => ({
+          id: ex.id,
+          workflowSlug: ex.version.workflow.slug,
+          workflowName: ex.version.workflow.name,
+          version: ex.version.version,
+          status: ex.status,
+          triggerType: ex.triggerType,
+          stepCount: ex._count.steps,
+          correlationId: ex.correlationId,
+          startedAt: ex.startedAt.toISOString(),
+        })),
+        pagination: page.pagination,
+      };
+    });
+  }
+
+  async listApprovals(status?: string, tenantSlug?: string) {
+    const tenant = await this.tenants.resolveActiveTenant(tenantSlug);
+    return this.prisma.withTenant(tenant.id, async (tx) => {
+      const rows = await tx.approvalRequest.findMany({
+        where: {
+          tenantId: tenant.id,
+          ...(status?.trim() ? { status: status.trim().toUpperCase() } : {}),
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 100,
+      });
+      return rows.map((r) => ({
+        id: r.id,
+        executionId: r.executionId,
+        subject: r.subject,
+        approverRole: r.approverRole,
+        status: r.status,
+        decisionComment: r.decisionComment,
+        decidedAt: r.decidedAt ? r.decidedAt.toISOString() : null,
+        createdAt: r.createdAt.toISOString(),
+      }));
+    });
+  }
+
+  async decideApproval(
+    id: string,
+    decision: 'APPROVED' | 'REJECTED',
+    comment: string | undefined,
+    actor: AuthActor | undefined,
+    requestId?: string,
+    tenantSlug?: string,
+  ) {
+    const tenant = await this.tenants.resolveActiveTenant(tenantSlug);
+    return this.prisma.withTenant(tenant.id, async (tx) => {
+      const reqRow = await tx.approvalRequest.findFirst({
+        where: { id, tenantId: tenant.id },
+      });
+      if (!reqRow) {
+        throw new NotFoundException({
+          code: 'APPROVAL_REQUEST_NOT_FOUND',
+          message: 'Approval request was not found in this institution.',
+        });
+      }
+      if (reqRow.status !== 'PENDING') {
+        throw new BadRequestException({
+          code: 'APPROVAL_ALREADY_DECIDED',
+          message: `This request has already been decided (${reqRow.status}).`,
+        });
+      }
+
+      // Re-check authority at decision time
+      const canDecide =
+        !actor ||
+        actor.roles.includes('SUPER_ADMIN') ||
+        actor.roles.includes(reqRow.approverRole as never);
+      if (!canDecide) {
+        throw new ForbiddenException({
+          code: 'APPROVER_ROLE_REQUIRED',
+          message: `Role ${reqRow.approverRole} (or SUPER_ADMIN) is required to decide this approval.`,
+        });
+      }
+
+      const updated = await tx.approvalRequest.update({
+        where: { id: reqRow.id },
+        data: {
+          status: decision,
+          decidedById: actor?.userId,
+          decisionComment: comment?.trim() || null,
+          decidedAt: new Date(),
+        },
+      });
+
+      if (reqRow.executionId) {
+        await tx.workflowExecution.update({
+          where: { id: reqRow.executionId },
+          data: { status: decision === 'APPROVED' ? 'SUCCEEDED' : 'CANCELLED' },
+        });
+      }
+
+      await this.audit.record(tx, {
+        tenantId: tenant.id,
+        actorId: actor?.userId,
+        action: `APPROVAL_${decision}`,
+        entityType: 'ApprovalRequest',
+        entityId: updated.id,
+        metadata: { approverRole: reqRow.approverRole, comment: comment ?? null },
+        requestId,
+      });
+
+      return {
+        id: updated.id,
+        status: updated.status,
+        decidedAt: updated.decidedAt?.toISOString() ?? null,
       };
     });
   }

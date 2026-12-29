@@ -6,10 +6,18 @@ import { Button } from '@/components/Button';
 import {
   activateWorkflowTemplateApi,
   fetchWorkflowTemplates,
+  simulateWorkflowTemplateApi,
   validateWorkflowApi,
+  type WorkflowSimulationView,
   type WorkflowTemplateView,
   type WorkflowValidationView,
 } from '@/lib/api';
+
+const DEFAULT_PAYLOADS: Record<string, string> = {
+  'attendance-warning': '{\n  "attendancePercent": 68\n}',
+  'fee-overdue-reminder': '{\n  "balancePaise": 4500000\n}',
+  'result-publication-approval': '{\n  "examId": "exam-demo-1"\n}',
+};
 
 const NODE_PALETTE = [
   'trigger · domain event',
@@ -25,8 +33,11 @@ export default function WorkflowsPage() {
   const [selectedSlug, setSelectedSlug] = useState('');
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [validation, setValidation] = useState<WorkflowValidationView | null>(null);
+  const [simulation, setSimulation] = useState<WorkflowSimulationView | null>(null);
+  const [samplePayload, setSamplePayload] = useState(DEFAULT_PAYLOADS['attendance-warning']);
   const [loading, setLoading] = useState(true);
   const [validating, setValidating] = useState(false);
+  const [simulating, setSimulating] = useState(false);
   const [activating, setActivating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -59,9 +70,35 @@ export default function WorkflowsPage() {
     setSelectedSlug(slug);
     const next = templates.find((t) => t.slug === slug);
     setSelectedNodeId(next?.graph.nodes[0]?.id ?? null);
+    setSamplePayload(DEFAULT_PAYLOADS[slug] ?? '{}');
     setValidation(null);
+    setSimulation(null);
     setFeedback(null);
     setError(null);
+  }
+
+  async function handleSimulate() {
+    if (!activeTemplate) return;
+    let parsed: Record<string, unknown>;
+    try {
+      parsed = JSON.parse(samplePayload);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new Error('Payload must be a JSON object.');
+      }
+    } catch {
+      setError('Sample payload must be a valid JSON object.');
+      return;
+    }
+    setSimulating(true);
+    setError(null);
+    setFeedback(null);
+    const res = await simulateWorkflowTemplateApi(activeTemplate.slug, parsed);
+    if (res.ok) {
+      setSimulation(res.data);
+    } else {
+      setError(res.error);
+    }
+    setSimulating(false);
   }
 
   async function handleValidate() {
@@ -132,6 +169,13 @@ export default function WorkflowsPage() {
               onClick={() => void handleValidate()}
             >
               {validating ? 'Validating…' : 'Validate DAG'}
+            </Button>
+            <Button
+              variant="secondary"
+              disabled={!activeTemplate || simulating}
+              onClick={() => void handleSimulate()}
+            >
+              {simulating ? 'Simulating…' : 'Test run'}
             </Button>
             <Button
               variant="primary"
@@ -300,6 +344,72 @@ export default function WorkflowsPage() {
             </div>
           </aside>
         </div>
+
+        <section className="ck-card ck-card-compact" style={{ marginTop: 18 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+            <div className="ck-label">Dry-Run Simulator (Zero Side Effects)</div>
+            {simulation && (
+              <span
+                className={
+                  simulation.finalStatus === 'WAITING_FOR_APPROVAL'
+                    ? 'ck-badge ck-badge-yellow'
+                    : 'ck-badge ck-badge-mint'
+                }
+              >
+                {simulation.finalStatus}
+              </span>
+            )}
+          </div>
+          <textarea
+            rows={3}
+            className="ck-mono-id"
+            aria-label="Sample event payload JSON"
+            value={samplePayload}
+            onChange={(e) => setSamplePayload(e.target.value)}
+            style={{
+              width: '100%',
+              border: 'var(--border)',
+              borderRadius: 12,
+              padding: 12,
+              background: 'var(--ivory)',
+              color: 'var(--ink)',
+            }}
+          />
+          {simulation && (
+            <div className="ck-table-wrap">
+              <table className="ck-table">
+                <thead>
+                  <tr>
+                    <th>Node</th>
+                    <th>Type</th>
+                    <th>Status</th>
+                    <th>Trace Summary</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {simulation.steps.map((step) => (
+                    <tr key={step.nodeId}>
+                      <td style={{ fontWeight: 600 }}>{step.label}</td>
+                      <td className="ck-mono-id">{step.nodeType}</td>
+                      <td>
+                        <span
+                          className={
+                            step.status === 'WAITING_FOR_APPROVAL'
+                              ? 'ck-badge ck-badge-yellow'
+                              : 'ck-badge ck-badge-mint'
+                          }
+                        >
+                          {step.status}
+                        </span>
+                      </td>
+                      <td className="ck-mono-id">{step.summary}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
       </div>
     </AppShell>
   );

@@ -537,3 +537,88 @@ export async function activateWorkflowTemplateApi(
     return { ok: false, error: 'Network error while activating workflow template.' };
   }
 }
+
+export interface WorkflowSimulationView {
+  finalStatus: 'SUCCEEDED' | 'WAITING_FOR_APPROVAL';
+  steps: Array<{
+    nodeId: string;
+    nodeType: string;
+    label: string;
+    status: 'SUCCEEDED' | 'WAITING_FOR_APPROVAL' | 'SKIPPED';
+    summary: string;
+  }>;
+  pendingApproval: { subject: string; approverRole: string } | null;
+}
+
+export interface ApprovalRequestView {
+  id: string;
+  executionId: string | null;
+  subject: string;
+  approverRole: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  decisionComment: string | null;
+  decidedAt: string | null;
+  createdAt: string;
+}
+
+export async function simulateWorkflowTemplateApi(
+  slug: string,
+  payload: Record<string, unknown>,
+): Promise<{ ok: true; data: WorkflowSimulationView } | { ok: false; error: string }> {
+  try {
+    const res = await fetch(`${API_BASE}/workflows/templates/${slug}/simulate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ payload }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true, data: (await res.json()) as WorkflowSimulationView };
+  } catch {
+    return { ok: false, error: 'Network error while simulating workflow.' };
+  }
+}
+
+export async function fetchApprovals(status?: string): Promise<
+  { ok: true; data: ApprovalRequestView[] } | { ok: false; error: string }
+> {
+  try {
+    const url = new URL(`${API_BASE}/workflows/approvals`);
+    if (status) url.searchParams.set('status', status);
+    const res = await fetch(url.toString(), { cache: 'no-store' });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true, data: (await res.json()) as ApprovalRequestView[] };
+  } catch {
+    return {
+      ok: false,
+      error:
+        'Could not reach CKMOS API at localhost:4000. Start PostgreSQL and the API to view approvals.',
+    };
+  }
+}
+
+export async function decideApprovalApi(
+  id: string,
+  decision: 'APPROVED' | 'REJECTED',
+  comment?: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const res = await fetch(`${API_BASE}/workflows/approvals/${id}/decide`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ decision, comment: comment?.trim() || undefined }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'Network error while submitting approval decision.' };
+  }
+}

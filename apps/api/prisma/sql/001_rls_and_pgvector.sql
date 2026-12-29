@@ -34,6 +34,8 @@ DECLARE
     'WorkflowDefinition',
     'WorkflowVersion',
     'WorkflowExecution',
+    'WorkflowStepExecution',
+    'ApprovalRequest',
     'AuditEvent',
     'OutboxEvent',
     'IdempotencyKey',

@@ -11,6 +11,7 @@ const NAV_ITEMS = [
   { href: '/examinations', label: 'Examinations', mobileLabel: 'Exams' },
   { href: '/finance', label: 'Finance', mobileLabel: 'Fees' },
   { href: '/workflows', label: 'Workflow Studio', mobileLabel: 'Flows' },
+  { href: '/approvals', label: 'Approvals', mobileLabel: 'Inbox' },
   { href: '/webhooks', label: 'Webhooks', mobileLabel: 'Hooks' },
   { href: '/audit', label: 'Audit Log', mobileLabel: 'Audit' },
 ];

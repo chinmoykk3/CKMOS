@@ -44,10 +44,12 @@ model Tenant {
   payments            Payment[]
   paymentAllocations  PaymentAllocation[]
   ledgerEntries       LedgerEntry[]
-  workflowDefinitions WorkflowDefinition[]
-  workflowVersions    WorkflowVersion[]
-  workflowExecutions  WorkflowExecution[]
-  auditEvents         AuditEvent[]
+  workflowDefinitions  WorkflowDefinition[]
+  workflowVersions     WorkflowVersion[]
+  workflowExecutions   WorkflowExecution[]
+  workflowSteps        WorkflowStepExecution[]
+  approvalRequests     ApprovalRequest[]
+  auditEvents          AuditEvent[]
   outboxEvents        OutboxEvent[]
   idempotencyKeys     IdempotencyKey[]
   webhookSubscriptions WebhookSubscription[]
@@ -555,9 +557,50 @@ model WorkflowExecution {
 
   tenant  Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   version WorkflowVersion @relation(fields: [versionId], references: [id], onDelete: Restrict)
+  steps   WorkflowStepExecution[]
+  approvals ApprovalRequest[]
 
   @@index([tenantId, status, startedAt])
   @@index([tenantId, correlationId])
+}
+
+model WorkflowStepExecution {
+  id          String   @id @default(uuid())
+  tenantId    String
+  executionId String
+  nodeId      String
+  nodeType    String
+  status      String   // SUCCEEDED | SKIPPED | WAITING_FOR_APPROVAL | FAILED
+  summary     String
+  executedAt  DateTime @default(now())
+
+  tenant    Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  execution WorkflowExecution @relation(fields: [executionId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, executionId])
+}
+
+model ApprovalRequest {
+  id              String    @id @default(uuid())
+  tenantId        String
+  executionId     String?
+  subject         String
+  approverRole    String
+  scopeType       String    @default("TENANT")
+  scopeId         String?
+  status          String    @default("PENDING") // PENDING | APPROVED | REJECTED
+  requestedById   String?
+  decidedById     String?
+  decisionComment String?
+  decidedAt       DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  tenant    Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  execution WorkflowExecution? @relation(fields: [executionId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, status, approverRole])
+  @@index([tenantId, createdAt])
 }
 
 // ---------- GOVERNANCE, OUTBOX & IDEMPOTENCY ----------
