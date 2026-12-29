@@ -9,6 +9,7 @@ const NAV_ITEMS = [
   { href: '/students', label: 'Students', mobileLabel: 'Students' },
   { href: '/finance', label: 'Finance', mobileLabel: 'Fees' },
   { href: '/workflows', label: 'Workflow Studio', mobileLabel: 'Flows' },
+  { href: '/webhooks', label: 'Webhooks', mobileLabel: 'Hooks' },
 ];
 
 export function AppShell({ children }: { children: React.ReactNode }) {

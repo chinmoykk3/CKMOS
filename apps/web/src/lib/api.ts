@@ -1,10 +1,12 @@
 import type {
   BulkInvoiceResultDto,
+  CreateWebhookSubscriptionResponse,
   FeeInvoiceDto,
   OverviewSummaryDto,
   PaginatedResponse,
   StudentSummaryDto,
   VerifyPaymentResultDto,
+  WebhookSubscriptionDto,
 } from '@ckmos/shared-types';
 
 const API_BASE =
@@ -154,5 +156,97 @@ export async function verifyPaymentApi(payload: {
     return { ok: true, data };
   } catch {
     return { ok: false, error: 'Network error while verifying payment.' };
+  }
+}
+
+export interface WebhookDeliveryRow {
+  id: string;
+  subscriptionId: string;
+  eventType: string;
+  status: string;
+  attempts: number;
+  httpStatus: number | null;
+  lastError: string | null;
+  deliveredAt: string | null;
+  createdAt: string;
+}
+
+export async function fetchWebhookSubscriptions(): Promise<
+  { ok: true; data: WebhookSubscriptionDto[] } | { ok: false; error: string }
+> {
+  try {
+    const res = await fetch(`${API_BASE}/webhooks/subscriptions`, { cache: 'no-store' });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true, data: (await res.json()) as WebhookSubscriptionDto[] };
+  } catch {
+    return {
+      ok: false,
+      error:
+        'Could not reach CKMOS API at localhost:4000. Start PostgreSQL and the API to manage webhooks.',
+    };
+  }
+}
+
+export async function createWebhookSubscriptionApi(payload: {
+  name: string;
+  targetUrl: string;
+  events: string[];
+}): Promise<
+  { ok: true; data: CreateWebhookSubscriptionResponse } | { ok: false; error: string }
+> {
+  try {
+    const res = await fetch(`${API_BASE}/webhooks/subscriptions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true, data: (await res.json()) as CreateWebhookSubscriptionResponse };
+  } catch {
+    return { ok: false, error: 'Network error while creating webhook subscription.' };
+  }
+}
+
+export async function revokeWebhookSubscriptionApi(
+  id: string,
+): Promise<{ ok: true; data: WebhookSubscriptionDto } | { ok: false; error: string }> {
+  try {
+    const res = await fetch(`${API_BASE}/webhooks/subscriptions/${id}/revoke`, {
+      method: 'POST',
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true, data: (await res.json()) as WebhookSubscriptionDto };
+  } catch {
+    return { ok: false, error: 'Network error while revoking webhook subscription.' };
+  }
+}
+
+export async function fetchWebhookDeliveries(params: {
+  cursor?: string | null;
+  limit?: number;
+}): Promise<
+  { ok: true; data: PaginatedResponse<WebhookDeliveryRow> } | { ok: false; error: string }
+> {
+  try {
+    const url = new URL(`${API_BASE}/webhooks/deliveries`);
+    if (params.cursor) url.searchParams.set('cursor', params.cursor);
+    url.searchParams.set('limit', String(params.limit ?? 20));
+    const res = await fetch(url.toString(), { cache: 'no-store' });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true, data: (await res.json()) as PaginatedResponse<WebhookDeliveryRow> };
+  } catch {
+    return { ok: false, error: 'Could not load webhook deliveries.' };
   }
 }
