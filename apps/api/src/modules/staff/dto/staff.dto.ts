@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsEmail, IsOptional, IsString, IsUUID, MinLength } from 'class-validator';
+import { IsDateString, IsEmail, IsOptional, IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
 
 export class ListStaffQueryDto {
   @ApiPropertyOptional({ description: 'Search by name, email, or employee code' })
@@ -50,4 +50,24 @@ export class CreateStaffDto {
   @IsString()
   @MinLength(2)
   designation!: string;
+}
+
+export class CreateLeaveRequestDto {
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  staffId!: string;
+
+  @ApiProperty({ example: '2027-01-05' })
+  @IsDateString()
+  startDate!: string;
+
+  @ApiProperty({ example: '2027-01-06' })
+  @IsDateString()
+  endDate!: string;
+
+  @ApiProperty({ example: 'Attending IEEE academic conference.' })
+  @IsString()
+  @MinLength(3)
+  @MaxLength(500)
+  reason!: string;
 }

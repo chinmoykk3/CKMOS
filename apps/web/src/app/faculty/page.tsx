@@ -6,29 +6,52 @@ import type {
   CourseOfferingDto,
   DepartmentDto,
   ExamDto,
+  LeaveRequestDto,
   StaffProfileDto,
+  TimetableSlotDto,
 } from '@ckmos/shared-types';
 import { AppShell } from '@/components/AppShell';
 import { Button } from '@/components/Button';
 import { StatCard } from '@/components/StatCard';
 import {
+  createLeaveRequestApi,
   createStaffApi,
   fetchCourseOfferings,
   fetchDepartments,
   fetchExams,
+  fetchLeaveRequests,
   fetchStaff,
+  fetchTimetable,
 } from '@/lib/api';
+
+const DAY_LABELS: Record<number, string> = {
+  1: 'Mon',
+  2: 'Tue',
+  3: 'Wed',
+  4: 'Thu',
+  5: 'Fri',
+  6: 'Sat',
+};
 
 export default function FacultyPage() {
   const [staff, setStaff] = useState<StaffProfileDto[]>([]);
   const [departments, setDepartments] = useState<DepartmentDto[]>([]);
   const [offerings, setOfferings] = useState<CourseOfferingDto[]>([]);
   const [exams, setExams] = useState<ExamDto[]>([]);
+  const [timetable, setTimetable] = useState<TimetableSlotDto[]>([]);
+  const [leaveRequests, setLeaveRequests] = useState<LeaveRequestDto[]>([]);
   const [search, setSearch] = useState('');
   const [deptFilter, setDeptFilter] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+
+  // Leave request form
+  const [leaveStaffId, setLeaveStaffId] = useState('');
+  const [leaveStart, setLeaveStart] = useState(() => new Date().toISOString().slice(0, 10));
+  const [leaveEnd, setLeaveEnd] = useState(() => new Date().toISOString().slice(0, 10));
+  const [leaveReason, setLeaveReason] = useState('');
+  const [submittingLeave, setSubmittingLeave] = useState(false);
 
   // Add teacher form
   const [showAdd, setShowAdd] = useState(false);
@@ -42,15 +65,18 @@ export default function FacultyPage() {
   const loadAll = useCallback(async () => {
     setLoading(true);
     setError(null);
-    const [staffRes, deptRes, offRes, examRes] = await Promise.all([
+    const [staffRes, deptRes, offRes, examRes, ttRes, leaveRes] = await Promise.all([
       fetchStaff({ search: search.trim() || undefined, department: deptFilter || undefined, limit: 50 }),
       fetchDepartments(),
       fetchCourseOfferings(),
       fetchExams(),
+      fetchTimetable(),
+      fetchLeaveRequests(),
     ]);
 
     if (staffRes.ok) {
       setStaff(staffRes.data.data);
+      setLeaveStaffId((prev) => prev || staffRes.data.data[0]?.id || '');
     } else {
       setError(staffRes.error);
       setStaff([]);
@@ -61,6 +87,8 @@ export default function FacultyPage() {
     }
     if (offRes.ok) setOfferings(offRes.data);
     if (examRes.ok) setExams(examRes.data);
+    if (ttRes.ok) setTimetable(ttRes.data);
+    if (leaveRes.ok) setLeaveRequests(leaveRes.data);
     setLoading(false);
   }, [search, deptFilter]);
 
@@ -98,6 +126,31 @@ export default function FacultyPage() {
       setError(res.error);
     }
     setSaving(false);
+  }
+
+  async function handleSubmitLeave(e: React.FormEvent) {
+    e.preventDefault();
+    if (!leaveStaffId || !leaveReason.trim()) {
+      setError('Select a faculty member and enter a leave reason.');
+      return;
+    }
+    setSubmittingLeave(true);
+    setError(null);
+    setFeedback(null);
+    const res = await createLeaveRequestApi({
+      staffId: leaveStaffId,
+      startDate: leaveStart,
+      endDate: leaveEnd,
+      reason: leaveReason.trim(),
+    });
+    if (res.ok) {
+      setFeedback(`Submitted leave request for ${res.data.staffName}. Routed to HOD in Approvals Inbox.`);
+      setLeaveReason('');
+      await loadAll();
+    } else {
+      setError(res.error);
+    }
+    setSubmittingLeave(false);
   }
 
   const pendingExams = exams.filter((e) => e.status === 'DRAFT' || e.status === 'SUBMITTED').length;
@@ -226,6 +279,136 @@ export default function FacultyPage() {
             </div>
           </form>
         )}
+
+        <div className="ck-label" style={{ marginBottom: 8 }}>Weekly Teaching Timetable</div>
+        <div className="ck-table-wrap" style={{ marginBottom: 22 }}>
+          <table className="ck-table">
+            <thead>
+              <tr>
+                <th>Day</th>
+                <th>Time</th>
+                <th>Course</th>
+                <th>Room</th>
+                <th>Faculty</th>
+              </tr>
+            </thead>
+            <tbody>
+              {timetable.length === 0 ? (
+                <tr>
+                  <td colSpan={5} style={{ padding: 20 }}>
+                    No timetable slots found yet. Run <span className="ck-mono-id">pnpm db:seed</span> to populate sample weekly slots.
+                  </td>
+                </tr>
+              ) : (
+                timetable.map((slot) => (
+                  <tr key={slot.id}>
+                    <td>
+                      <span className="ck-badge">{DAY_LABELS[slot.dayOfWeek] ?? slot.dayOfWeek}</span>
+                    </td>
+                    <td className="ck-mono-id">
+                      {slot.startTime}–{slot.endTime}
+                    </td>
+                    <td>
+                      <span className="ck-mono-id">{slot.courseCode}</span> ({slot.sectionCode}) · {slot.courseTitle}
+                    </td>
+                    <td className="ck-mono-id">{slot.room}</td>
+                    <td>{slot.facultyName}</td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        <form onSubmit={handleSubmitLeave} className="ck-card ck-card-compact" style={{ marginBottom: 22 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+            <div className="ck-label">Faculty Leave Requests (Routed to HOD Approval)</div>
+            <Link href="/approvals" className="ck-meta" style={{ textDecoration: 'underline', textUnderlineOffset: 3 }}>
+              Open Approvals Inbox →
+            </Link>
+          </div>
+          <div className="ck-filter-bar" style={{ marginBottom: leaveRequests.length > 0 ? 10 : 0 }}>
+            <select
+              className="ck-select"
+              aria-label="Faculty member"
+              value={leaveStaffId}
+              onChange={(e) => setLeaveStaffId(e.target.value)}
+            >
+              {staff.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.fullName} ({m.departmentCode})
+                </option>
+              ))}
+            </select>
+            <input
+              type="date"
+              className="ck-input"
+              aria-label="Leave start date"
+              value={leaveStart}
+              onChange={(e) => setLeaveStart(e.target.value)}
+            />
+            <input
+              type="date"
+              className="ck-input"
+              aria-label="Leave end date"
+              value={leaveEnd}
+              onChange={(e) => setLeaveEnd(e.target.value)}
+            />
+            <input
+              type="text"
+              className="ck-input"
+              aria-label="Leave reason"
+              placeholder="Reason (e.g. Conference)"
+              value={leaveReason}
+              onChange={(e) => setLeaveReason(e.target.value)}
+              style={{ flex: 1, minWidth: 180 }}
+            />
+            <Button type="submit" variant="primary" disabled={submittingLeave}>
+              {submittingLeave ? 'Submitting…' : 'Request leave'}
+            </Button>
+          </div>
+
+          {leaveRequests.length > 0 && (
+            <div className="ck-table-wrap">
+              <table className="ck-table">
+                <thead>
+                  <tr>
+                    <th>Faculty</th>
+                    <th>Dates</th>
+                    <th>Reason</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {leaveRequests.map((lr) => (
+                    <tr key={lr.id}>
+                      <td style={{ fontWeight: 600 }}>
+                        {lr.staffName} <span className="ck-mono-id">({lr.departmentCode})</span>
+                      </td>
+                      <td className="ck-mono-id">
+                        {lr.startDate} → {lr.endDate}
+                      </td>
+                      <td>{lr.reason}</td>
+                      <td>
+                        <span
+                          className={
+                            lr.status === 'APPROVED'
+                              ? 'ck-badge ck-badge-mint'
+                              : lr.status === 'PENDING'
+                                ? 'ck-badge ck-badge-yellow'
+                                : 'ck-badge'
+                          }
+                        >
+                          {lr.status}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </form>
 
         <div className="ck-label" style={{ marginBottom: 8 }}>Active Course Offerings</div>
         <div className="ck-table-wrap" style={{ marginBottom: 22 }}>

@@ -58,6 +58,8 @@ model Tenant {
   marksEntries         MarksEntry[]
   resultPublications   ResultPublication[]
   notifications        Notification[]
+  timetableSlots       TimetableSlot[]
+  leaveRequests        LeaveRequest[]
 }
 
 model TenantDomain {
@@ -312,6 +314,7 @@ model CourseOffering {
   section            Section             @relation(fields: [sectionId], references: [id], onDelete: Restrict)
   attendanceSessions AttendanceSession[]
   exams              Exam[]
+  timetableSlots     TimetableSlot[]
 
   @@unique([tenantId, courseId, termId, sectionId])
   @@index([tenantId, termId])
@@ -378,9 +381,47 @@ model StaffProfile {
 
   tenant     Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   department Department @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  leaveRequests LeaveRequest[]
 
   @@unique([tenantId, employeeCode])
   @@index([tenantId, departmentId])
+}
+
+model TimetableSlot {
+  id               String   @id @default(uuid())
+  tenantId         String
+  courseOfferingId String
+  dayOfWeek        Int      // 1=Mon .. 6=Sat
+  startTime        String   // HH:MM
+  endTime          String   // HH:MM
+  room             String
+  facultyName      String
+  createdAt        DateTime @default(now())
+
+  tenant         Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  courseOffering CourseOffering @relation(fields: [courseOfferingId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, courseOfferingId, dayOfWeek, startTime])
+  @@index([tenantId, dayOfWeek, startTime])
+}
+
+model LeaveRequest {
+  id                String   @id @default(uuid())
+  tenantId          String
+  staffId           String
+  startDate         DateTime @db.Date
+  endDate           DateTime @db.Date
+  reason            String
+  status            String   @default("PENDING") // PENDING | APPROVED | REJECTED
+  approvalRequestId String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  tenant Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  staff  StaffProfile @relation(fields: [staffId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, status, createdAt])
+  @@index([tenantId, staffId])
 }
 
 // ---------- ATTENDANCE (HIGH-VOLUME HOT TABLE) ----------

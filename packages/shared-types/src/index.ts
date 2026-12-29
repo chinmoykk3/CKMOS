@@ -331,3 +331,29 @@ export interface StaffProfileDto {
   isActive: boolean;
   createdAt: string;
 }
+
+export interface TimetableSlotDto {
+  id: string;
+  courseOfferingId: string;
+  courseCode: string;
+  courseTitle: string;
+  sectionCode: string;
+  dayOfWeek: number; // 1=Mon .. 6=Sat
+  startTime: string;
+  endTime: string;
+  room: string;
+  facultyName: string;
+}
+
+export interface LeaveRequestDto {
+  id: string;
+  staffId: string;
+  staffName: string;
+  departmentCode: string;
+  startDate: string;
+  endDate: string;
+  reason: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  approvalRequestId: string | null;
+  createdAt: string;
+}

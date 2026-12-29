@@ -222,6 +222,31 @@ async function main() {
     await prisma.staffProfile.createMany({ data: staffRows, skipDuplicates: true });
   }
 
+  // Seed weekly timetable slots across core offerings (idempotent)
+  const existingSlots = await prisma.timetableSlot.count({ where: { tenantId: tenant.id } });
+  if (existingSlots === 0 && offerings.length >= 3) {
+    const slotTemplates = [
+      { offering: offerings[0], dayOfWeek: 1, startTime: '09:00', endTime: '10:00', room: 'CS-201', facultyName: 'Dr. Aarav Sharma' },
+      { offering: offerings[1], dayOfWeek: 1, startTime: '10:15', endTime: '11:15', room: 'EC-104', facultyName: 'Dr. Diya Nair' },
+      { offering: offerings[2], dayOfWeek: 2, startTime: '09:00', endTime: '10:00', room: 'ME-302', facultyName: 'Dr. Vikram Verma' },
+      { offering: offerings[0], dayOfWeek: 3, startTime: '11:30', endTime: '12:30', room: 'CS-201', facultyName: 'Dr. Aarav Sharma' },
+      { offering: offerings[1], dayOfWeek: 4, startTime: '14:00', endTime: '15:00', room: 'EC-104', facultyName: 'Dr. Diya Nair' },
+      { offering: offerings[2], dayOfWeek: 5, startTime: '10:15', endTime: '11:15', room: 'ME-302', facultyName: 'Dr. Vikram Verma' },
+    ];
+    await prisma.timetableSlot.createMany({
+      data: slotTemplates.map((s) => ({
+        tenantId: tenant.id,
+        courseOfferingId: s.offering.id,
+        dayOfWeek: s.dayOfWeek,
+        startTime: s.startTime,
+        endTime: s.endTime,
+        room: s.room,
+        facultyName: s.facultyName,
+      })),
+      skipDuplicates: true,
+    });
+  }
+
   // Seed students in bounded chunks for speed and low memory
   const existingCount = await prisma.student.count({ where: { tenantId: tenant.id } });
   if (existingCount >= STUDENT_COUNT) {

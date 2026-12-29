@@ -1,10 +1,19 @@
-import { ConflictException, Injectable } from '@nestjs/common';
-import type { PaginatedResponse, StaffProfileDto } from '@ckmos/shared-types';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import type {
+  LeaveRequestDto,
+  PaginatedResponse,
+  StaffProfileDto,
+  TimetableSlotDto,
+} from '@ckmos/shared-types';
 import { buildCursorPage, parseCursorPagination } from '../../common/pagination';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { TenantService } from '../tenancy/tenant.service';
-import { CreateStaffDto, ListStaffQueryDto } from './dto/staff.dto';
+import {
+  CreateLeaveRequestDto,
+  CreateStaffDto,
+  ListStaffQueryDto,
+} from './dto/staff.dto';
 
 @Injectable()
 export class StaffService {
@@ -112,6 +121,164 @@ export class StaffService {
         departmentName: created.department.name,
         designation: created.designation,
         isActive: created.isActive,
+        createdAt: created.createdAt.toISOString(),
+      };
+    });
+  }
+
+  async listTimetable(tenantSlug?: string): Promise<TimetableSlotDto[]> {
+    const tenant = await this.tenants.resolveActiveTenant(tenantSlug);
+    return this.prisma.withTenant(tenant.id, async (tx) => {
+      const rows = await tx.timetableSlot.findMany({
+        where: { tenantId: tenant.id },
+        include: {
+          courseOffering: {
+            include: {
+              course: { select: { code: true, title: true } },
+              section: { select: { code: true } },
+            },
+          },
+        },
+        orderBy: [{ dayOfWeek: 'asc' }, { startTime: 'asc' }],
+        take: 100,
+      });
+
+      return rows.map((slot) => ({
+        id: slot.id,
+        courseOfferingId: slot.courseOfferingId,
+        courseCode: slot.courseOffering.course.code,
+        courseTitle: slot.courseOffering.course.title,
+        sectionCode: slot.courseOffering.section.code,
+        dayOfWeek: slot.dayOfWeek,
+        startTime: slot.startTime,
+        endTime: slot.endTime,
+        room: slot.room,
+        facultyName: slot.facultyName,
+      }));
+    });
+  }
+
+  async listLeaveRequests(tenantSlug?: string): Promise<LeaveRequestDto[]> {
+    const tenant = await this.tenants.resolveActiveTenant(tenantSlug);
+    return this.prisma.withTenant(tenant.id, async (tx) => {
+      const rows = await tx.leaveRequest.findMany({
+        where: { tenantId: tenant.id },
+        include: {
+          staff: {
+            include: { department: { select: { code: true } } },
+          },
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 50,
+      });
+
+      return rows.map((r) => ({
+        id: r.id,
+        staffId: r.staffId,
+        staffName: r.staff.fullName,
+        departmentCode: r.staff.department.code,
+        startDate: r.startDate.toISOString().slice(0, 10),
+        endDate: r.endDate.toISOString().slice(0, 10),
+        reason: r.reason,
+        status: r.status as LeaveRequestDto['status'],
+        approvalRequestId: r.approvalRequestId,
+        createdAt: r.createdAt.toISOString(),
+      }));
+    });
+  }
+
+  async createLeaveRequest(
+    dto: CreateLeaveRequestDto,
+    actorId?: string,
+    requestId?: string,
+    tenantSlug?: string,
+  ): Promise<LeaveRequestDto> {
+    const start = new Date(`${dto.startDate.slice(0, 10)}T00:00:00.000Z`);
+    const end = new Date(`${dto.endDate.slice(0, 10)}T00:00:00.000Z`);
+    if (end < start) {
+      throw new BadRequestException({
+        code: 'INVALID_LEAVE_DATES',
+        message: 'endDate must be on or after startDate.',
+      });
+    }
+
+    const tenant = await this.tenants.resolveActiveTenant(tenantSlug);
+    return this.prisma.withTenant(tenant.id, async (tx) => {
+      const member = await tx.staffProfile.findFirst({
+        where: { id: dto.staffId, tenantId: tenant.id },
+        include: { department: { select: { code: true } } },
+      });
+      if (!member) {
+        throw new NotFoundException({
+          code: 'STAFF_NOT_FOUND',
+          message: 'Faculty member was not found in this institution.',
+        });
+      }
+
+      const approval = await tx.approvalRequest.create({
+        data: {
+          tenantId: tenant.id,
+          subject: `Leave request: ${member.fullName} (${dto.startDate.slice(0, 10)} to ${dto.endDate.slice(0, 10)})`,
+          approverRole: 'HOD',
+          scopeType: 'DEPARTMENT',
+          scopeId: member.departmentId,
+          status: 'PENDING',
+          requestedById: actorId,
+        },
+      });
+
+      const created = await tx.leaveRequest.create({
+        data: {
+          tenantId: tenant.id,
+          staffId: member.id,
+          startDate: start,
+          endDate: end,
+          reason: dto.reason.trim(),
+          status: 'PENDING',
+          approvalRequestId: approval.id,
+        },
+      });
+
+      await this.audit.record(tx, {
+        tenantId: tenant.id,
+        actorId,
+        action: 'FACULTY_LEAVE_REQUESTED',
+        entityType: 'LeaveRequest',
+        entityId: created.id,
+        metadata: {
+          staffCode: member.employeeCode,
+          startDate: dto.startDate.slice(0, 10),
+          endDate: dto.endDate.slice(0, 10),
+          approvalRequestId: approval.id,
+        },
+        requestId,
+      });
+
+      await tx.outboxEvent.create({
+        data: {
+          tenantId: tenant.id,
+          eventType: 'leave.requested',
+          correlationId: requestId || created.id,
+          payload: {
+            leaveRequestId: created.id,
+            staffId: member.id,
+            departmentCode: member.department.code,
+            startDate: dto.startDate.slice(0, 10),
+            endDate: dto.endDate.slice(0, 10),
+          },
+        },
+      });
+
+      return {
+        id: created.id,
+        staffId: member.id,
+        staffName: member.fullName,
+        departmentCode: member.department.code,
+        startDate: created.startDate.toISOString().slice(0, 10),
+        endDate: created.endDate.toISOString().slice(0, 10),
+        reason: created.reason,
+        status: created.status as LeaveRequestDto['status'],
+        approvalRequestId: approval.id,
         createdAt: created.createdAt.toISOString(),
       };
     });

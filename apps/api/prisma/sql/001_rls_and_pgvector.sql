@@ -44,7 +44,9 @@ DECLARE
     'Exam',
     'MarksEntry',
     'ResultPublication',
-    'Notification'
+    'Notification',
+    'TimetableSlot',
+    'LeaveRequest'
   ];
 BEGIN
   FOREACH tbl IN ARRAY tenant_tables LOOP

@@ -8,6 +8,7 @@ import type {
   DepartmentDto,
   ExamDto,
   FeeInvoiceDto,
+  LeaveRequestDto,
   NotificationCategory,
   NotificationDto,
   NotificationsListResponse,
@@ -17,6 +18,7 @@ import type {
   StudentSummaryDto,
   SubmitBatchAttendanceRequest,
   SubmitMarksEntryRequest,
+  TimetableSlotDto,
   VerifyPaymentResultDto,
   WebhookSubscriptionDto,
 } from '@ckmos/shared-types';
@@ -850,5 +852,51 @@ export async function createStaffApi(payload: {
     return { ok: true, data: (await res.json()) as StaffProfileDto };
   } catch {
     return { ok: false, error: 'Network error while adding faculty member.' };
+  }
+}
+
+export async function fetchTimetable(): Promise<
+  { ok: true; data: TimetableSlotDto[] } | { ok: false; error: string }
+> {
+  try {
+    const res = await fetch(`${API_BASE}/staff/timetable`, { cache: 'no-store' });
+    if (!res.ok) return { ok: false, error: `API returned HTTP ${res.status}.` };
+    return { ok: true, data: (await res.json()) as TimetableSlotDto[] };
+  } catch {
+    return { ok: false, error: 'Could not load weekly timetable.' };
+  }
+}
+
+export async function fetchLeaveRequests(): Promise<
+  { ok: true; data: LeaveRequestDto[] } | { ok: false; error: string }
+> {
+  try {
+    const res = await fetch(`${API_BASE}/staff/leave-requests`, { cache: 'no-store' });
+    if (!res.ok) return { ok: false, error: `API returned HTTP ${res.status}.` };
+    return { ok: true, data: (await res.json()) as LeaveRequestDto[] };
+  } catch {
+    return { ok: false, error: 'Could not load leave requests.' };
+  }
+}
+
+export async function createLeaveRequestApi(payload: {
+  staffId: string;
+  startDate: string;
+  endDate: string;
+  reason: string;
+}): Promise<{ ok: true; data: LeaveRequestDto } | { ok: false; error: string }> {
+  try {
+    const res = await fetch(`${API_BASE}/staff/leave-requests`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true, data: (await res.json()) as LeaveRequestDto };
+  } catch {
+    return { ok: false, error: 'Network error while submitting leave request.' };
   }
 }
