@@ -14,7 +14,8 @@
     "db:push": "prisma db push",
     "db:seed": "tsx --env-file=.env prisma/seed.ts",
     "test:rls": "tsx --env-file=.env scripts/verify-rls.ts",
-    "test:load": "tsx --env-file=.env scripts/load-bench.ts"
+    "test:load": "tsx --env-file=.env scripts/load-bench.ts",
+    "test:s3": "tsx --env-file=.env scripts/verify-s3.ts"
   },
   "dependencies": {
     "@ckmos/design-tokens": "workspace:*",
