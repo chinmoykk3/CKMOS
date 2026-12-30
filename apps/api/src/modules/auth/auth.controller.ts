@@ -11,10 +11,12 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ApiQuery, ApiTags } from '@nestjs/swagger';
+import type { RoleTemplate, ScopeType } from '@ckmos/shared-types';
 import { IsIn, IsOptional, IsString, MinLength } from 'class-validator';
 import { PrismaService } from '../../prisma/prisma.service';
 import { TenantService } from '../tenancy/tenant.service';
 import { Public } from './auth.decorators';
+import { verifyPassword } from './password';
 import { type PortalKind, signPortalSessionToken } from './session-token';
 
 class CreatePortalSessionDto {
@@ -34,6 +36,15 @@ const ADMIN_DEMO_EMAILS = new Set([
   'admin@ckmos.local',
   'superadmin@ckmos.local',
   'registrar@ckmos.local',
+]);
+
+const ADMIN_PORTAL_ROLES = new Set<RoleTemplate>([
+  'PLATFORM_OPERATOR',
+  'SUPER_ADMIN',
+  'REGISTRAR',
+  'FINANCE_OFFICER',
+  'EXAM_CONTROLLER',
+  'AUDITOR',
 ]);
 
 @ApiTags('auth')
@@ -64,6 +75,40 @@ export class AuthController {
     );
   }
 
+  private verifyStoredPassword(passwordHash: string | null | undefined, password?: string) {
+    if (!passwordHash) return;
+    if (!password) {
+      throw new UnauthorizedException({
+        code: 'PASSWORD_REQUIRED',
+        message: 'Password is required for this account.',
+      });
+    }
+    if (!verifyPassword(password, passwordHash)) {
+      throw new UnauthorizedException({
+        code: 'INVALID_CREDENTIALS',
+        message: 'Invalid email or password.',
+      });
+    }
+  }
+
+  private async findTenantUser(tenantId: string, email: string) {
+    return this.prisma.user.findFirst({
+      where: {
+        email: { equals: email, mode: 'insensitive' },
+        isActive: true,
+      },
+      include: {
+        memberships: {
+          where: { tenantId, isActive: true },
+          include: {
+            userRoles: { include: { role: true } },
+            scopeGrants: true,
+          },
+        },
+      },
+    });
+  }
+
   @Public()
   @Get('demo-accounts')
   @ApiQuery({ name: 'tenant', required: false })
@@ -79,37 +124,69 @@ export class AuthController {
     if (!this.prisma.isConnected) {
       return {
         enabled: true,
-        admin: { email: 'admin@ckmos.local', label: 'Dev Super Admin' },
+        admin: { email: 'admin@ckmos.local', label: 'Dev Super Admin', requiresPassword: false },
         faculty: null,
         student: null,
       };
     }
 
     const tenant = await this.tenants.resolveActiveTenant(tenantSlug);
-    const [faculty, student] = await this.prisma.withTenant(tenant.id, (tx) =>
-      Promise.all([
+    const [permAdmin, permFaculty, permStudent, fallbackFaculty, fallbackStudent] = await Promise.all([
+      this.prisma.user.findUnique({
+        where: { oidcSubject: 'local:perm-admin' },
+        select: { email: true, displayName: true, passwordHash: true, isActive: true },
+      }),
+      this.prisma.withTenant(tenant.id, (tx) =>
+        tx.staffProfile.findUnique({
+          where: { tenantId_employeeCode: { tenantId: tenant.id, employeeCode: 'FAC-PERM-001' } },
+          select: { email: true, fullName: true, employeeCode: true, designation: true, isActive: true },
+        }),
+      ),
+      this.prisma.withTenant(tenant.id, (tx) =>
+        tx.student.findUnique({
+          where: { tenantId_registrationNumber: { tenantId: tenant.id, registrationNumber: 'CKM26-PERM-0001' } },
+          select: { email: true, fullName: true, registrationNumber: true, status: true },
+        }),
+      ),
+      this.prisma.withTenant(tenant.id, (tx) =>
         tx.staffProfile.findFirst({
           where: { tenantId: tenant.id, isActive: true },
           orderBy: { employeeCode: 'asc' },
           select: { email: true, fullName: true, employeeCode: true, designation: true },
         }),
+      ),
+      this.prisma.withTenant(tenant.id, (tx) =>
         tx.student.findFirst({
           where: { tenantId: tenant.id, status: 'ACTIVE' },
           orderBy: { registrationNumber: 'asc' },
           select: { email: true, fullName: true, registrationNumber: true },
         }),
-      ]),
-    );
+      ),
+    ]);
+
+    const faculty = permFaculty?.isActive ? permFaculty : fallbackFaculty;
+    const student = permStudent?.status === 'ACTIVE' ? permStudent : fallbackStudent;
+    const [facultyUser, studentUser] = await Promise.all([
+      faculty ? this.prisma.user.findFirst({ where: { email: { equals: faculty.email, mode: 'insensitive' } }, select: { passwordHash: true } }) : null,
+      student ? this.prisma.user.findFirst({ where: { email: { equals: student.email, mode: 'insensitive' } }, select: { passwordHash: true } }) : null,
+    ]);
 
     return {
       enabled: true,
-      admin: { email: 'admin@ckmos.local', label: 'Super Admin' },
+      admin: permAdmin?.isActive
+        ? {
+            email: permAdmin.email,
+            label: permAdmin.displayName,
+            requiresPassword: Boolean(permAdmin.passwordHash),
+          }
+        : { email: 'admin@ckmos.local', label: 'Super Admin', requiresPassword: false },
       faculty: faculty
         ? {
             email: faculty.email,
             label: faculty.fullName,
             code: faculty.employeeCode,
             designation: faculty.designation,
+            requiresPassword: Boolean(facultyUser?.passwordHash),
           }
         : null,
       student: student
@@ -117,6 +194,7 @@ export class AuthController {
             email: student.email,
             registrationNumber: student.registrationNumber,
             label: student.fullName,
+            requiresPassword: Boolean(studentUser?.passwordHash),
           }
         : null,
     };
@@ -142,6 +220,47 @@ export class AuthController {
     const secret = this.getSessionSecret();
 
     if (dto.portal === 'admin') {
+      const dbUser = await this.findTenantUser(tenant.id, identifier);
+      const membership = dbUser?.memberships[0];
+      const dbRoles = membership?.userRoles.map((ur) => ur.role.code as RoleTemplate) ?? [];
+      const isDbAdmin = dbRoles.some((r) => ADMIN_PORTAL_ROLES.has(r));
+
+      if (dbUser && membership && isDbAdmin) {
+        this.verifyStoredPassword(dbUser.passwordHash, dto.password);
+        const scopes = membership.scopeGrants.length > 0
+          ? membership.scopeGrants.map((g) => ({
+              scopeType: g.scopeType as ScopeType,
+              scopeId: g.scopeId,
+            }))
+          : [{ scopeType: 'TENANT' as ScopeType, scopeId: tenant.id }];
+
+        const token = signPortalSessionToken(
+          {
+            sub: dbUser.id,
+            tenantId: tenant.id,
+            portal: 'admin',
+            email: dbUser.email,
+            displayName: dbUser.displayName,
+            roles: dbRoles,
+            scopes,
+          },
+          secret,
+        );
+
+        return {
+          token,
+          portal: 'admin' as const,
+          redirectTo: '/',
+          user: {
+            id: dbUser.id,
+            email: dbUser.email,
+            displayName: dbUser.displayName,
+            roles: dbRoles,
+          },
+          tenantSlug: tenant.slug,
+        };
+      }
+
       if (!ADMIN_DEMO_EMAILS.has(identifier)) {
         const [isFaculty, isStudent] = await this.prisma.withTenant(tenant.id, (tx) =>
           Promise.all([
@@ -159,7 +278,7 @@ export class AuthController {
         }
         throw new UnauthorizedException({
           code: 'INVALID_CREDENTIALS',
-          message: 'Admin account not found. Use admin@ckmos.local for local dev sign-in.',
+          message: 'Admin account not found. Use admin@ckmos.edu (password required) or admin@ckmos.local.',
         });
       }
 
@@ -210,6 +329,14 @@ export class AuthController {
       );
 
       if (!staff) {
+        const dbUser = await this.findTenantUser(tenant.id, identifier);
+        const dbRoles = dbUser?.memberships[0]?.userRoles.map((ur) => ur.role.code as RoleTemplate) ?? [];
+        if (dbRoles.some((r) => ADMIN_PORTAL_ROLES.has(r))) {
+          throw new ForbiddenException({
+            code: 'PORTAL_ROLE_MISMATCH',
+            message: 'Administrator accounts must sign in at /login/admin.',
+          });
+        }
         const isStudent = await this.prisma.withTenant(tenant.id, (tx) =>
           tx.student.findFirst({
             where: {
@@ -234,17 +361,33 @@ export class AuthController {
         });
       }
 
+      const dbUser = await this.findTenantUser(tenant.id, staff.email);
+      this.verifyStoredPassword(dbUser?.passwordHash, dto.password);
+
+      const membership = dbUser?.memberships[0];
+      const roles =
+        membership && membership.userRoles.length > 0
+          ? membership.userRoles.map((ur) => ur.role.code as RoleTemplate)
+          : (['FACULTY'] as RoleTemplate[]);
+      const scopes =
+        membership && membership.scopeGrants.length > 0
+          ? membership.scopeGrants.map((g) => ({
+              scopeType: g.scopeType as ScopeType,
+              scopeId: g.scopeId,
+            }))
+          : staff.departmentId
+            ? [{ scopeType: 'DEPARTMENT' as ScopeType, scopeId: staff.departmentId }]
+            : [{ scopeType: 'TENANT' as ScopeType, scopeId: tenant.id }];
+
       const token = signPortalSessionToken(
         {
-          sub: staff.id,
+          sub: dbUser?.id || staff.id,
           tenantId: tenant.id,
           portal: 'faculty',
           email: staff.email,
           displayName: staff.fullName,
-          roles: ['FACULTY'],
-          scopes: staff.departmentId
-            ? [{ scopeType: 'DEPARTMENT', scopeId: staff.departmentId }]
-            : [{ scopeType: 'TENANT', scopeId: tenant.id }],
+          roles,
+          scopes,
           staffId: staff.id,
         },
         secret,
@@ -255,10 +398,10 @@ export class AuthController {
         portal: 'faculty' as const,
         redirectTo: '/faculty',
         user: {
-          id: staff.id,
+          id: dbUser?.id || staff.id,
           email: staff.email,
           displayName: staff.fullName,
-          roles: ['FACULTY'],
+          roles,
           departmentCode: staff.department?.code ?? null,
         },
         tenantSlug: tenant.slug,
@@ -288,6 +431,14 @@ export class AuthController {
     );
 
     if (!student) {
+      const dbUser = await this.findTenantUser(tenant.id, identifier);
+      const dbRoles = dbUser?.memberships[0]?.userRoles.map((ur) => ur.role.code as RoleTemplate) ?? [];
+      if (dbRoles.some((r) => ADMIN_PORTAL_ROLES.has(r))) {
+        throw new ForbiddenException({
+          code: 'PORTAL_ROLE_MISMATCH',
+          message: 'Administrator accounts must sign in at /login/admin.',
+        });
+      }
       const isFaculty = await this.prisma.withTenant(tenant.id, (tx) =>
         tx.staffProfile.findFirst({
           where: { tenantId: tenant.id, email: { equals: identifier, mode: 'insensitive' } },
@@ -306,9 +457,12 @@ export class AuthController {
       });
     }
 
+    const dbUser = await this.findTenantUser(tenant.id, student.email);
+    this.verifyStoredPassword(dbUser?.passwordHash, dto.password);
+
     const token = signPortalSessionToken(
       {
-        sub: student.id,
+        sub: dbUser?.id || student.id,
         tenantId: tenant.id,
         portal: 'student',
         email: student.email,
@@ -325,7 +479,7 @@ export class AuthController {
       portal: 'student' as const,
       redirectTo: '/portal',
       user: {
-        id: student.id,
+        id: dbUser?.id || student.id,
         email: student.email,
         displayName: student.fullName,
         roles: ['STUDENT'],

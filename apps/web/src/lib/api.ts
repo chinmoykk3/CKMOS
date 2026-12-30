@@ -767,6 +767,325 @@ export async function queryAssistantApi(
   }
 }
 
+export interface KnowledgeSourceView {
+  id: string;
+  title: string;
+  category: string;
+  confidentiality: string;
+  allowedRoles: string[];
+  chunkCount: number;
+  createdAt: string;
+}
+
+export async function fetchKnowledgeSources(): Promise<
+  { ok: true; data: KnowledgeSourceView[] } | { ok: false; error: string }
+> {
+  try {
+    const res = await apiFetch(`${API_BASE}/assistant/sources`, { cache: 'no-store' });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true, data: (await res.json()) as KnowledgeSourceView[] };
+  } catch {
+    return { ok: false, error: 'Could not load knowledge sources.' };
+  }
+}
+
+export async function ingestKnowledgeSourceApi(payload: {
+  title: string;
+  category: string;
+  confidentiality: string;
+  allowedRoles: string[];
+  content: string;
+}): Promise<{ ok: true; data: KnowledgeSourceView } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/assistant/sources`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true, data: (await res.json()) as KnowledgeSourceView };
+  } catch {
+    return { ok: false, error: 'Network error while indexing knowledge source.' };
+  }
+}
+
+export async function deleteKnowledgeSourceApi(
+  id: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/assistant/sources/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'Network error while deleting knowledge source.' };
+  }
+}
+
+export type AdmissionStatusView =
+  | 'SUBMITTED'
+  | 'UNDER_REVIEW'
+  | 'DOCUMENTS_PENDING'
+  | 'APPROVED'
+  | 'REJECTED'
+  | 'ENROLLED';
+
+export interface AdmissionApplicationView {
+  id: string;
+  applicationNo: string;
+  applicantName: string;
+  applicantEmail: string;
+  departmentCode: string;
+  programmeCode: string;
+  status: AdmissionStatusView;
+  submittedDocs: string[];
+  missingDocs: string[];
+  reviewerNote: string | null;
+  reviewedAt: string | null;
+  createdAt: string;
+}
+
+export async function fetchAdmissionApplications(status?: string): Promise<
+  | { ok: true; data: { requiredDocuments: string[]; data: AdmissionApplicationView[] } }
+  | { ok: false; error: string }
+> {
+  try {
+    const url = new URL(`${API_BASE}/admissions/applications`);
+    if (status) url.searchParams.set('status', status);
+    const res = await apiFetch(url.toString(), { cache: 'no-store' });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return {
+      ok: true,
+      data: (await res.json()) as { requiredDocuments: string[]; data: AdmissionApplicationView[] },
+    };
+  } catch {
+    return { ok: false, error: 'Could not reach CKMOS API to load admission applications.' };
+  }
+}
+
+export async function submitAdmissionApplicationApi(payload: {
+  applicantName: string;
+  applicantEmail: string;
+  departmentCode: string;
+  programmeCode: string;
+  submittedDocs: string[];
+}): Promise<{ ok: true; data: AdmissionApplicationView } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/admissions/applications`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true, data: (await res.json()) as AdmissionApplicationView };
+  } catch {
+    return { ok: false, error: 'Network error while submitting admission application.' };
+  }
+}
+
+export async function transitionAdmissionStatusApi(
+  id: string,
+  status: AdmissionStatusView,
+  reviewerNote?: string,
+): Promise<{ ok: true; data: AdmissionApplicationView } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(
+      `${API_BASE}/admissions/applications/${encodeURIComponent(id)}/transition`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status, reviewerNote: reviewerNote?.trim() || undefined }),
+      },
+    );
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true, data: (await res.json()) as AdmissionApplicationView };
+  } catch {
+    return { ok: false, error: 'Network error while updating application status.' };
+  }
+}
+
+export interface ConcessionRowView {
+  id: string;
+  invoiceId: string;
+  studentId: string;
+  reason: string;
+  amountPaise: string;
+  currency: string;
+  status: string;
+  createdAt: string;
+}
+
+export interface RefundRowView {
+  id: string;
+  invoiceId: string;
+  studentId: string;
+  reason: string;
+  amountPaise: string;
+  currency: string;
+  status: string;
+  approvedAt: string | null;
+  createdAt: string;
+}
+
+export interface ReconciliationBatchView {
+  id: string;
+  batchCode: string;
+  windowStart: string;
+  windowEnd: string;
+  expectedPaise: string;
+  settledPaise: string;
+  variancePaise: string;
+  status: string;
+  paymentCount: number;
+  currency: string;
+  createdAt: string;
+}
+
+export async function fetchConcessions(): Promise<
+  { ok: true; data: ConcessionRowView[] } | { ok: false; error: string }
+> {
+  try {
+    const res = await apiFetch(`${API_BASE}/finance/concessions`, { cache: 'no-store' });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true, data: (await res.json()) as ConcessionRowView[] };
+  } catch {
+    return { ok: false, error: 'Could not load concessions.' };
+  }
+}
+
+export async function createConcessionApi(payload: {
+  invoiceId: string;
+  amountPaise: string;
+  reason: string;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/finance/concessions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'Network error while applying concession.' };
+  }
+}
+
+export async function fetchRefunds(): Promise<
+  { ok: true; data: RefundRowView[] } | { ok: false; error: string }
+> {
+  try {
+    const res = await apiFetch(`${API_BASE}/finance/refunds`, { cache: 'no-store' });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true, data: (await res.json()) as RefundRowView[] };
+  } catch {
+    return { ok: false, error: 'Could not load refunds.' };
+  }
+}
+
+export async function requestRefundApi(payload: {
+  invoiceId: string;
+  amountPaise: string;
+  reason: string;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/finance/refunds`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'Network error while requesting refund.' };
+  }
+}
+
+export async function approveRefundApi(
+  id: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/finance/refunds/${encodeURIComponent(id)}/approve`, {
+      method: 'POST',
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'Network error while approving refund.' };
+  }
+}
+
+export async function fetchReconciliations(): Promise<
+  { ok: true; data: ReconciliationBatchView[] } | { ok: false; error: string }
+> {
+  try {
+    const res = await apiFetch(`${API_BASE}/finance/reconciliations`, { cache: 'no-store' });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true, data: (await res.json()) as ReconciliationBatchView[] };
+  } catch {
+    return { ok: false, error: 'Could not load reconciliation batches.' };
+  }
+}
+
+export async function createReconciliationApi(payload: {
+  batchCode: string;
+  windowStart: string;
+  windowEnd: string;
+  settledPaise: string;
+}): Promise<{ ok: true; data: ReconciliationBatchView } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/finance/reconciliations`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true, data: (await res.json()) as ReconciliationBatchView };
+  } catch {
+    return { ok: false, error: 'Network error while creating reconciliation batch.' };
+  }
+}
+
 export interface OcrComparisonFieldView {
   field_name: string;
   extracted_value: string;

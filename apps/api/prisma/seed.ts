@@ -4,12 +4,20 @@
  * Uses deterministic synthetic data only — never real student/staff records.
  */
 import { PrismaClient } from '@prisma/client';
+import { hashPassword } from '../src/modules/auth/password';
 
 const prisma = new PrismaClient();
 
 const TENANT_SLUG = process.env.DEFAULT_TENANT_SLUG || 'ckmos-demo';
 const STUDENT_COUNT = Math.max(1, Number(process.env.SEED_STUDENT_COUNT || '1000'));
 const CHUNK_SIZE = 200;
+
+const PERM_ADMIN_EMAIL = (process.env.SEED_ADMIN_EMAIL || 'admin@ckmos.edu').toLowerCase();
+const PERM_ADMIN_PASSWORD = process.env.SEED_ADMIN_PASSWORD || 'Admin@12345';
+const PERM_TEACHER_EMAIL = (process.env.SEED_TEACHER_EMAIL || 'teacher@ckmos.edu').toLowerCase();
+const PERM_TEACHER_PASSWORD = process.env.SEED_TEACHER_PASSWORD || 'Teacher@12345';
+const PERM_STUDENT_EMAIL = (process.env.SEED_STUDENT_EMAIL || 'student@ckmos.edu').toLowerCase();
+const PERM_STUDENT_PASSWORD = process.env.SEED_STUDENT_PASSWORD || 'Student@12345';
 
 function mulberry32(seed: number) {
   let a = seed;
@@ -357,6 +365,185 @@ async function main() {
     });
   }
 
+  // Seed permanent Admin, Teacher, and Student accounts with hashed passwords (always idempotent).
+  const superAdminRole = await prisma.role.findUniqueOrThrow({
+    where: { tenantId_code: { tenantId: tenant.id, code: 'SUPER_ADMIN' } },
+  });
+  const facultyRole = await prisma.role.findUniqueOrThrow({
+    where: { tenantId_code: { tenantId: tenant.id, code: 'FACULTY' } },
+  });
+  const studentRole = await prisma.role.findUniqueOrThrow({
+    where: { tenantId_code: { tenantId: tenant.id, code: 'STUDENT' } },
+  });
+
+  const primaryDept = departments[0];
+  const primaryProg = programmes[0];
+
+  const ensurePermanentMembership = async (
+    userId: string,
+    roleId: string,
+    scopeType: string,
+    scopeId: string,
+  ) => {
+    const membership = await prisma.userMembership.upsert({
+      where: { tenantId_userId: { tenantId: tenant.id, userId } },
+      update: { isActive: true },
+      create: { tenantId: tenant.id, userId, isActive: true },
+    });
+    await prisma.userRole.upsert({
+      where: { membershipId_roleId: { membershipId: membership.id, roleId } },
+      update: {},
+      create: { membershipId: membership.id, roleId },
+    });
+    await prisma.scopeGrant.upsert({
+      where: {
+        membershipId_scopeType_scopeId: {
+          membershipId: membership.id,
+          scopeType,
+          scopeId,
+        },
+      },
+      update: {},
+      create: {
+        tenantId: tenant.id,
+        membershipId: membership.id,
+        scopeType,
+        scopeId,
+      },
+    });
+  };
+
+  // 1. Permanent Admin
+  const adminUser = await prisma.user.upsert({
+    where: { oidcSubject: 'local:perm-admin' },
+    update: {
+      email: PERM_ADMIN_EMAIL,
+      displayName: 'CKMOS Super Admin',
+      passwordHash: hashPassword(PERM_ADMIN_PASSWORD),
+      isActive: true,
+    },
+    create: {
+      oidcSubject: 'local:perm-admin',
+      email: PERM_ADMIN_EMAIL,
+      displayName: 'CKMOS Super Admin',
+      passwordHash: hashPassword(PERM_ADMIN_PASSWORD),
+      isActive: true,
+    },
+  });
+  await ensurePermanentMembership(adminUser.id, superAdminRole.id, 'TENANT', tenant.id);
+
+  // 2. Permanent Teacher / Faculty
+  await prisma.staffProfile.upsert({
+    where: { tenantId_employeeCode: { tenantId: tenant.id, employeeCode: 'FAC-PERM-001' } },
+    update: {
+      fullName: 'Prof. Permanent Faculty',
+      email: PERM_TEACHER_EMAIL,
+      departmentId: primaryDept.id,
+      designation: 'Professor',
+      isActive: true,
+    },
+    create: {
+      tenantId: tenant.id,
+      employeeCode: 'FAC-PERM-001',
+      fullName: 'Prof. Permanent Faculty',
+      email: PERM_TEACHER_EMAIL,
+      departmentId: primaryDept.id,
+      designation: 'Professor',
+      isActive: true,
+    },
+  });
+  const teacherUser = await prisma.user.upsert({
+    where: { oidcSubject: 'local:perm-teacher' },
+    update: {
+      email: PERM_TEACHER_EMAIL,
+      displayName: 'Prof. Permanent Faculty',
+      passwordHash: hashPassword(PERM_TEACHER_PASSWORD),
+      isActive: true,
+    },
+    create: {
+      oidcSubject: 'local:perm-teacher',
+      email: PERM_TEACHER_EMAIL,
+      displayName: 'Prof. Permanent Faculty',
+      passwordHash: hashPassword(PERM_TEACHER_PASSWORD),
+      isActive: true,
+    },
+  });
+  await ensurePermanentMembership(teacherUser.id, facultyRole.id, 'DEPARTMENT', primaryDept.id);
+
+  // 3. Permanent Student
+  const permStudent = await prisma.student.upsert({
+    where: { tenantId_registrationNumber: { tenantId: tenant.id, registrationNumber: 'CKM26-PERM-0001' } },
+    update: {
+      fullName: 'Permanent Demo Student',
+      email: PERM_STUDENT_EMAIL,
+      departmentId: primaryDept.id,
+      programmeId: primaryProg.id,
+      semester: 1,
+      status: 'ACTIVE',
+    },
+    create: {
+      tenantId: tenant.id,
+      registrationNumber: 'CKM26-PERM-0001',
+      fullName: 'Permanent Demo Student',
+      email: PERM_STUDENT_EMAIL,
+      departmentId: primaryDept.id,
+      programmeId: primaryProg.id,
+      semester: 1,
+      status: 'ACTIVE',
+      attendancePercent: 88.5,
+    },
+  });
+  await prisma.studentEnrollment.upsert({
+    where: {
+      tenantId_studentId_programmeId: {
+        tenantId: tenant.id,
+        studentId: permStudent.id,
+        programmeId: primaryProg.id,
+      },
+    },
+    update: { status: 'ACTIVE' },
+    create: {
+      tenantId: tenant.id,
+      studentId: permStudent.id,
+      programmeId: primaryProg.id,
+      cohortYear: 2026,
+      status: 'ACTIVE',
+    },
+  });
+  await prisma.feeInvoice.upsert({
+    where: { tenantId_invoiceNo: { tenantId: tenant.id, invoiceNo: 'INV-PERM-0001' } },
+    update: {},
+    create: {
+      tenantId: tenant.id,
+      invoiceNo: 'INV-PERM-0001',
+      studentId: permStudent.id,
+      feeHeadId: feeHead.id,
+      amountPaise: 4500000n,
+      paidPaise: 4500000n,
+      currency: 'INR',
+      dueDate: new Date('2026-09-30'),
+      status: 'PAID',
+    },
+  });
+  const studentUser = await prisma.user.upsert({
+    where: { oidcSubject: 'local:perm-student' },
+    update: {
+      email: PERM_STUDENT_EMAIL,
+      displayName: 'Permanent Demo Student',
+      passwordHash: hashPassword(PERM_STUDENT_PASSWORD),
+      isActive: true,
+    },
+    create: {
+      oidcSubject: 'local:perm-student',
+      email: PERM_STUDENT_EMAIL,
+      displayName: 'Permanent Demo Student',
+      passwordHash: hashPassword(PERM_STUDENT_PASSWORD),
+      isActive: true,
+    },
+  });
+  await ensurePermanentMembership(studentUser.id, studentRole.id, 'STUDENT', permStudent.id);
+
+  console.log(`Seeded permanent accounts: admin=${PERM_ADMIN_EMAIL}, teacher=${PERM_TEACHER_EMAIL}, student=${PERM_STUDENT_EMAIL} (CKM26-PERM-0001).`);
   console.log(`Seed complete for tenant "${TENANT_SLUG}" (${STUDENT_COUNT} students).`);
 }
 

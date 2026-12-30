@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import type { BulkInvoiceResultDto, FeeInvoiceDto } from '@ckmos/shared-types';
 import { AppShell } from '@/components/AppShell';
 import { Button } from '@/components/Button';
+import { FinanceLifecyclePanel } from '@/components/FinanceLifecyclePanel';
 import {
   bulkGenerateInvoicesApi,
   fetchInvoices,
@@ -341,6 +342,8 @@ export default function FinancePage() {
             </Button>
           </div>
         )}
+
+        <FinanceLifecyclePanel />
       </div>
     </AppShell>
   );

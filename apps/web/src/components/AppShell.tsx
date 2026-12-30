@@ -22,6 +22,7 @@ const NAV_ITEMS: NavItem[] = [
   { href: '/faculty', label: 'Faculty', mobileLabel: 'Staff', portals: ['admin', 'faculty'] },
   { href: '/portal', label: 'My Portal', mobileLabel: 'Portal', portals: ['student'] },
   { href: '/students', label: 'Students', mobileLabel: 'Students', portals: ['admin', 'faculty'] },
+  { href: '/admissions', label: 'Admissions', mobileLabel: 'Admit', portals: ['admin'] },
   { href: '/attendance', label: 'Attendance', mobileLabel: 'Attend', portals: ['admin', 'faculty'] },
   { href: '/examinations', label: 'Examinations', mobileLabel: 'Exams', portals: ['admin', 'faculty'] },
   { href: '/finance', label: 'Finance', mobileLabel: 'Fees', portals: ['admin'] },

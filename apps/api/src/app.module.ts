@@ -6,6 +6,7 @@ import { AuthGuard } from './modules/auth/auth.guard';
 import { AuthController } from './modules/auth/auth.controller';
 import { IdentityController } from './modules/auth/identity.controller';
 import { HealthController } from './modules/health/health.controller';
+import { MetricsController } from './modules/health/metrics.controller';
 import { TenantService } from './modules/tenancy/tenant.service';
 import { AuditService } from './modules/audit/audit.service';
 import { OverviewController } from './modules/overview/overview.controller';
@@ -18,6 +19,7 @@ import { WebhooksController } from './modules/webhooks/webhooks.controller';
 import { WebhooksService } from './modules/webhooks/webhooks.service';
 import { OutboxDispatcherService } from './modules/webhooks/outbox-dispatcher.service';
 import { FinanceController } from './modules/finance/finance.controller';
+import { FinanceLifecycleController } from './modules/finance/finance-lifecycle.controller';
 import { FinanceService } from './modules/finance/finance.service';
 import { AcademicsController } from './modules/academics/academics.controller';
 import { AcademicsService } from './modules/academics/academics.service';
@@ -36,6 +38,7 @@ import { StaffService } from './modules/staff/staff.service';
 import { ReportsController } from './modules/reports/reports.controller';
 import { OutboxQueueService } from './modules/queue/outbox-queue.service';
 import { QueueController } from './modules/queue/queue.controller';
+import { AdmissionsController } from './modules/admissions/admissions.controller';
 
 @Module({
   imports: [
@@ -47,6 +50,7 @@ import { QueueController } from './modules/queue/queue.controller';
   ],
   controllers: [
     HealthController,
+    MetricsController,
     AuthController,
     IdentityController,
     OverviewController,
@@ -55,6 +59,7 @@ import { QueueController } from './modules/queue/queue.controller';
     AttendanceController,
     WebhooksController,
     FinanceController,
+    FinanceLifecycleController,
     ExaminationsController,
     AuditController,
     WorkflowsController,
@@ -64,6 +69,7 @@ import { QueueController } from './modules/queue/queue.controller';
     StaffController,
     ReportsController,
     QueueController,
+    AdmissionsController,
   ],
   providers: [
     {

@@ -7,12 +7,14 @@ import { ApiExceptionFilter } from './common/api-exception.filter';
 import { requestIdMiddleware } from './common/request-id.middleware';
 import { securityHeadersMiddleware } from './common/security-headers.middleware';
 import { createRateLimitMiddleware } from './common/rate-limit.middleware';
+import { createMetricsMiddleware } from './common/metrics';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
 
   app.setGlobalPrefix('api/v1');
   app.use(requestIdMiddleware);
+  app.use(createMetricsMiddleware());
   app.use(securityHeadersMiddleware);
   app.use(createRateLimitMiddleware());
   app.useGlobalFilters(new ApiExceptionFilter());

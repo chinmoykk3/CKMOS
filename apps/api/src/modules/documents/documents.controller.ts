@@ -268,7 +268,10 @@ export class DocumentsController {
    */
   @Post('ocr-review')
   @RequirePermissions('student:read')
-  async reviewOcr(@Body() dto: OcrReviewProxyDto) {
+  async reviewOcr(
+    @Body() dto: OcrReviewProxyDto,
+    @Req() req: Request & { requestId?: string },
+  ) {
     const aiUrl = this.config.get<string>('AI_SERVICE_URL', 'http://localhost:8000');
     const internalKey = this.config.get<string>('AI_INTERNAL_API_KEY', '');
 
@@ -277,6 +280,7 @@ export class DocumentsController {
       headers: {
         'Content-Type': 'application/json',
         ...(internalKey ? { 'X-CKMOS-Internal-Key': internalKey } : {}),
+        ...(req.requestId ? { 'X-Request-Id': req.requestId } : {}),
       },
       body: JSON.stringify({
         document_id: dto.documentId,

@@ -56,9 +56,9 @@ const PORTAL_META: Record<PortalKind, PortalMeta> = {
 
 interface DemoAccountsResponse {
   enabled: boolean;
-  admin: { email: string; label: string } | null;
-  faculty: { email: string; label: string; code: string } | null;
-  student: { email: string; registrationNumber: string; label: string } | null;
+  admin: { email: string; label: string; requiresPassword?: boolean } | null;
+  faculty: { email: string; label: string; code: string; requiresPassword?: boolean } | null;
+  student: { email: string; registrationNumber: string; label: string; requiresPassword?: boolean } | null;
 }
 
 export function RoleLoginCard({ portal }: { portal: PortalKind }) {
@@ -88,16 +88,25 @@ export function RoleLoginCard({ portal }: { portal: PortalKind }) {
   const demoSuggestion =
     portal === 'admin'
       ? demo?.admin
-        ? { value: demo.admin.email, hint: `${demo.admin.label} · ${demo.admin.email}` }
+        ? {
+            value: demo.admin.email,
+            hint: `${demo.admin.label} · ${demo.admin.email}`,
+            requiresPassword: Boolean(demo.admin.requiresPassword),
+          }
         : null
       : portal === 'faculty'
         ? demo?.faculty
-          ? { value: demo.faculty.email, hint: `${demo.faculty.label} · ${demo.faculty.email}` }
+          ? {
+              value: demo.faculty.email,
+              hint: `${demo.faculty.label} · ${demo.faculty.email}`,
+              requiresPassword: Boolean(demo.faculty.requiresPassword),
+            }
           : null
         : demo?.student
           ? {
               value: demo.student.email,
               hint: `${demo.student.label} · ${demo.student.registrationNumber}`,
+              requiresPassword: Boolean(demo.student.requiresPassword),
             }
           : null;
 
@@ -212,9 +221,16 @@ export function RoleLoginCard({ portal }: { portal: PortalKind }) {
               type="password"
               className="ck-input"
               autoComplete="current-password"
-              placeholder={demo ? 'Optional in local dev mode' : 'Enter your password'}
+              placeholder={
+                demoSuggestion?.requiresPassword
+                  ? 'Enter your password'
+                  : demo
+                    ? 'Optional in local dev mode'
+                    : 'Enter your password'
+              }
               value={password}
               onChange={(e) => setPassword(e.target.value)}
+              required={Boolean(demoSuggestion?.requiresPassword)}
             />
           </div>
 

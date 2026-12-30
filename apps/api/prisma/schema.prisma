@@ -107,13 +107,14 @@ model Campus {
 // ---------- IDENTITY & AUTHORIZATION ----------
 
 model User {
-  id          String   @id @default(uuid())
-  oidcSubject String   @unique
-  email       String   @unique
-  displayName String
-  isActive    Boolean  @default(true)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id           String   @id @default(uuid())
+  oidcSubject  String   @unique
+  email        String   @unique
+  displayName  String
+  passwordHash String?
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 
   memberships UserMembership[]
 }
