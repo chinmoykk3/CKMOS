@@ -23,6 +23,9 @@ CKMOS uses **one shared core codebase** (never forked per college). Each custome
    #   apps/api/prisma/sql/002_knowledge_rag.sql
    #   apps/api/prisma/sql/003_admissions.sql
    #   apps/api/prisma/sql/004_finance_lifecycle.sql
+   #   apps/api/prisma/sql/005_force_rls_app_role.sql
+   # Then enable LOGIN with a secret-manager password for ckmos_app_runtime
+   # and point runtime API DATABASE_URL at ckmos_app_runtime (non-superuser).
    ```
 6. Verify health & observability:
    - `GET https://api.university.edu/api/v1/health` → `{"status":"ok","database":"connected"}`

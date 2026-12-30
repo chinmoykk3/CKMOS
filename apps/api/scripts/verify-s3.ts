@@ -75,7 +75,8 @@ async function main() {
     throw new Error(`upload-url failed: HTTP ${issueRes.status} ${await issueRes.text()}`);
   }
   const issued = (await issueRes.json()) as {
-    document: { id: string; storageKey: string };
+    documentId: string;
+    storageKey: string;
     uploadUrl: string;
   };
 
@@ -88,7 +89,7 @@ async function main() {
     throw new Error(`MinIO PUT failed: HTTP ${putRes.status} ${await putRes.text()}`);
   }
 
-  const dlMetaRes = await fetch(`${API_BASE}/documents/${issued.document.id}/download-url`);
+  const dlMetaRes = await fetch(`${API_BASE}/documents/${issued.documentId}/download-url`);
   if (!dlMetaRes.ok) {
     throw new Error(`download-url failed: HTTP ${dlMetaRes.status} ${await dlMetaRes.text()}`);
   }
@@ -106,13 +107,13 @@ async function main() {
   }
 
   // Clean up synthetic object from MinIO
-  const delPath = `/${S3_BUCKET}/${issued.document.storageKey.split('/').map(encodeURIComponent).join('/')}`;
+  const delPath = `/${S3_BUCKET}/${issued.storageKey.split('/').map(encodeURIComponent).join('/')}`;
   await fetch(`${S3_ENDPOINT}${delPath}`, { method: 'DELETE', headers: signS3Request('DELETE', delPath) });
 
   console.log(JSON.stringify({
     status: 'PASS',
     bucket: S3_BUCKET,
-    storageKey: issued.document.storageKey,
+    storageKey: issued.storageKey,
     bytes: downloaded.length,
     sha256: downloadedHash,
   }));
