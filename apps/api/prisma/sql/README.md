@@ -10,6 +10,8 @@ Apply these scripts **in numeric order** after `prisma db push` (or Prisma schem
 | `004_finance_lifecycle.sql` | Creates `Concession`, `Refund`, and `ReconciliationBatch` (`BIGINT` paise) with tenant RLS. |
 | `005_force_rls_app_role.sql` | Creates non-superuser role `ckmos_app_runtime`, revokes `UPDATE`/`DELETE`/`TRUNCATE` on `AuditEvent` & `LedgerEntry`, and applies `FORCE ROW LEVEL SECURITY` to all 41 tenant-owned tables. |
 | `006_faculty_assignments.sql` | Creates `FacultyAssignment` junction table (`staffId` ↔ `courseOfferingId`) with `FORCE ROW LEVEL SECURITY` and initial timetable matches. |
+| `007_grievances.sql` | Creates `GrievanceTicket` table for student/faculty/staff helpdesk tickets with `FORCE ROW LEVEL SECURITY` and role/department scoping. |
+| `008_library.sql` | Creates `LibraryBook` and `LibraryLoan` tables (`BIGINT` paise overdue fines) with `FORCE ROW LEVEL SECURITY`. |
 
 ## Verification
 

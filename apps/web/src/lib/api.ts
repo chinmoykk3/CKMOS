@@ -1561,3 +1561,207 @@ export async function createLeaveRequestApi(payload: {
     return { ok: false, error: 'Network error while submitting leave request.' };
   }
 }
+
+export interface GrievanceTicketView {
+  id: string;
+  ticketNo: string;
+  category: 'ACADEMIC' | 'EXAM' | 'FINANCE' | 'HOSTEL' | 'TRANSPORT' | 'IT' | 'GENERAL';
+  priority: 'LOW' | 'NORMAL' | 'HIGH' | 'URGENT';
+  subject: string;
+  description: string;
+  status: 'OPEN' | 'IN_REVIEW' | 'ESCALATED' | 'RESOLVED' | 'CLOSED';
+  departmentCode: string | null;
+  createdByEmail: string;
+  createdByName: string;
+  createdByRole: string;
+  assignedToRole: string;
+  resolutionNote: string | null;
+  resolvedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export async function fetchGrievances(params?: {
+  status?: string;
+  category?: string;
+}): Promise<{ ok: true; data: GrievanceTicketView[]; scope: string } | { ok: false; error: string }> {
+  try {
+    const url = new URL(`${API_BASE}/grievances`);
+    if (params?.status && params.status !== 'ALL') url.searchParams.set('status', params.status);
+    if (params?.category && params.category !== 'ALL') url.searchParams.set('category', params.category);
+    const res = await apiFetch(url.toString(), { cache: 'no-store' });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    const body = (await res.json()) as { data?: GrievanceTicketView[]; scope?: string };
+    return { ok: true, data: body.data ?? [], scope: body.scope ?? 'unknown' };
+  } catch {
+    return { ok: false, error: 'Network error while loading grievance tickets.' };
+  }
+}
+
+export async function createGrievanceApi(payload: {
+  category: GrievanceTicketView['category'];
+  priority: GrievanceTicketView['priority'];
+  subject: string;
+  description: string;
+  departmentCode?: string;
+}): Promise<{ ok: true; data: GrievanceTicketView } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/grievances`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true, data: (await res.json()) as GrievanceTicketView };
+  } catch {
+    return { ok: false, error: 'Network error while submitting grievance ticket.' };
+  }
+}
+
+export async function transitionGrievanceApi(
+  id: string,
+  payload: { status: GrievanceTicketView['status']; resolutionNote?: string },
+): Promise<{ ok: true; data: GrievanceTicketView } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/grievances/${encodeURIComponent(id)}/transition`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true, data: (await res.json()) as GrievanceTicketView };
+  } catch {
+    return { ok: false, error: 'Network error while updating ticket status.' };
+  }
+}
+
+export interface LibraryBookView {
+  id: string;
+  isbn: string;
+  title: string;
+  author: string;
+  category: string;
+  shelfCode: string | null;
+  totalCopies: number;
+  availableCopies: number;
+  createdAt: string;
+}
+
+export interface LibraryLoanView {
+  id: string;
+  bookId: string;
+  bookTitle: string;
+  bookIsbn: string;
+  borrowerEmail: string;
+  borrowerName: string;
+  borrowerRef: string | null;
+  status: 'ISSUED' | 'RETURNED';
+  issuedAt: string;
+  dueDate: string;
+  returnedAt: string | null;
+  overdueDays: number;
+  finePaise: string;
+  displayFine: string;
+}
+
+export async function fetchLibraryBooks(q?: string): Promise<
+  { ok: true; data: LibraryBookView[] } | { ok: false; error: string }
+> {
+  try {
+    const url = new URL(`${API_BASE}/library/books`);
+    if (q?.trim()) url.searchParams.set('q', q.trim());
+    const res = await apiFetch(url.toString(), { cache: 'no-store' });
+    if (!res.ok) return { ok: false, error: `API returned HTTP ${res.status}.` };
+    const body = (await res.json()) as { data?: LibraryBookView[] };
+    return { ok: true, data: body.data ?? [] };
+  } catch {
+    return { ok: false, error: 'Network error while loading library catalog.' };
+  }
+}
+
+export async function fetchLibraryLoans(status?: string): Promise<
+  { ok: true; data: LibraryLoanView[] } | { ok: false; error: string }
+> {
+  try {
+    const url = new URL(`${API_BASE}/library/loans`);
+    if (status && status !== 'ALL') url.searchParams.set('status', status);
+    const res = await apiFetch(url.toString(), { cache: 'no-store' });
+    if (!res.ok) return { ok: false, error: `API returned HTTP ${res.status}.` };
+    const body = (await res.json()) as { data?: LibraryLoanView[] };
+    return { ok: true, data: body.data ?? [] };
+  } catch {
+    return { ok: false, error: 'Network error while loading library loans.' };
+  }
+}
+
+export async function addLibraryBookApi(payload: {
+  isbn: string;
+  title: string;
+  author: string;
+  category?: string;
+  shelfCode?: string;
+  totalCopies: number;
+}): Promise<{ ok: true; data: LibraryBookView } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/library/books`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true, data: (await res.json()) as LibraryBookView };
+  } catch {
+    return { ok: false, error: 'Network error while adding book.' };
+  }
+}
+
+export async function issueLibraryLoanApi(payload: {
+  bookId: string;
+  borrowerEmail: string;
+  borrowerName: string;
+  borrowerRef?: string;
+}): Promise<{ ok: true; data: LibraryLoanView } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/library/loans/issue`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true, data: (await res.json()) as LibraryLoanView };
+  } catch {
+    return { ok: false, error: 'Network error while issuing book.' };
+  }
+}
+
+export async function returnLibraryLoanApi(
+  id: string,
+): Promise<{ ok: true; data: LibraryLoanView } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/library/loans/${encodeURIComponent(id)}/return`, {
+      method: 'POST',
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true, data: (await res.json()) as LibraryLoanView };
+  } catch {
+    return { ok: false, error: 'Network error while returning book.' };
+  }
+}

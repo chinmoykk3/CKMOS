@@ -31,6 +31,8 @@ const NAV_ITEMS: NavItem[] = [
   { href: '/workflows', label: 'Workflow Studio', mobileLabel: 'Flows', portals: ['admin'] },
   { href: '/approvals', label: 'Approvals', mobileLabel: 'Inbox', portals: ['admin'], hodAllowed: true },
   { href: '/notifications', label: 'Notifications', mobileLabel: 'Alerts', portals: ['admin', 'faculty', 'student'] },
+  { href: '/grievances', label: 'Grievances', mobileLabel: 'Help', portals: ['admin', 'faculty', 'student'] },
+  { href: '/library', label: 'Library', mobileLabel: 'Books', portals: ['admin', 'faculty', 'student'] },
   { href: '/assistant', label: 'Assistant', mobileLabel: 'Ask', portals: ['admin', 'faculty', 'student'] },
   { href: '/documents', label: 'OCR Review', mobileLabel: 'Docs', portals: ['admin'] },
   { href: '/webhooks', label: 'Webhooks', mobileLabel: 'Hooks', portals: ['admin'] },

@@ -43,6 +43,8 @@ import { ReportsController } from './modules/reports/reports.controller';
 import { OutboxQueueService } from './modules/queue/outbox-queue.service';
 import { QueueController } from './modules/queue/queue.controller';
 import { AdmissionsController } from './modules/admissions/admissions.controller';
+import { GrievancesController } from './modules/grievances/grievances.controller';
+import { LibraryController } from './modules/library/library.controller';
 
 @Module({
   imports: [
@@ -75,6 +77,8 @@ import { AdmissionsController } from './modules/admissions/admissions.controller
     ReportsController,
     QueueController,
     AdmissionsController,
+    GrievancesController,
+    LibraryController,
   ],
   providers: [
     {
