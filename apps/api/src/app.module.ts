@@ -31,6 +31,7 @@ import { WorkflowsService } from './modules/workflows/workflows.service';
 import { OutboxRouterService } from './modules/workflows/outbox-router.service';
 import { WorkflowSchedulerService } from './modules/workflows/workflow-scheduler.service';
 import { NotificationsController } from './modules/notifications/notifications.controller';
+import { NotificationDispatcherService } from './modules/notifications/notification-dispatcher.service';
 import { NotificationsService } from './modules/notifications/notifications.service';
 import { AssistantController } from './modules/assistant/assistant.controller';
 import { DocumentsController } from './modules/documents/documents.controller';
@@ -91,6 +92,7 @@ import { AdmissionsController } from './modules/admissions/admissions.controller
     OutboxRouterService,
     WorkflowSchedulerService,
     NotificationsService,
+    NotificationDispatcherService,
     StaffService,
     OutboxQueueService,
   ],

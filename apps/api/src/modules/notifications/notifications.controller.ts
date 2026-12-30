@@ -4,13 +4,23 @@ import type { Request } from 'express';
 import { CurrentActor, RequirePermissions } from '../auth/auth.decorators';
 import type { AuthActor } from '../auth/rbac.policy';
 import { CreateNotificationDto } from './dto/notification.dto';
+import { NotificationDispatcherService } from './notification-dispatcher.service';
 import { NotificationsService } from './notifications.service';
 
 @ApiTags('notifications')
 @ApiBearerAuth()
 @Controller('notifications')
 export class NotificationsController {
-  constructor(private readonly notifications: NotificationsService) {}
+  constructor(
+    private readonly notifications: NotificationsService,
+    private readonly dispatcher: NotificationDispatcherService,
+  ) {}
+
+  @Get('providers')
+  @RequirePermissions('workflow:manage')
+  getProviders() {
+    return this.dispatcher.getProviderStatus();
+  }
 
   @Get()
   @RequirePermissions('overview:read')
