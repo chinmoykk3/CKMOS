@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AppShell } from '@/components/AppShell';
 import { Button } from '@/components/Button';
+import { WorkflowDagCanvas } from '@/components/WorkflowDagCanvas';
 import {
   activateWorkflowTemplateApi,
   fetchWorkflowTemplates,
@@ -256,44 +257,23 @@ export default function WorkflowsPage() {
             </div>
           </aside>
 
-          <section className="ck-studio-canvas" aria-label="Workflow canvas">
-            {loading ? (
+          {loading ? (
+            <section className="ck-studio-canvas" aria-label="Workflow canvas">
               <div className="ck-skeleton" style={{ height: 260, width: 240 }} />
-            ) : !activeTemplate ? (
+            </section>
+          ) : !activeTemplate ? (
+            <section className="ck-studio-canvas" aria-label="Workflow canvas">
               <p className="ck-card-context">Start the CKMOS API to load starter workflow templates.</p>
-            ) : (
-              activeTemplate.graph.nodes.map((node, idx) => {
-                const isSelected = activeNode?.id === node.id;
-                const bg =
-                  node.type === 'condition' || node.type === 'approval' || node.type === 'delay'
-                    ? 'var(--yellow)'
-                    : node.type === 'action'
-                      ? 'var(--mint)'
-                      : 'var(--white)';
-                return (
-                  <React.Fragment key={node.id}>
-                    {idx > 0 && <div className="ck-node-line" aria-hidden="true" />}
-                    <button
-                      type="button"
-                      onClick={() => setSelectedNodeId(node.id)}
-                      className="ck-node"
-                      style={{
-                        textAlign: 'left',
-                        cursor: 'pointer',
-                        background: bg,
-                        color: 'var(--ink)',
-                        borderWidth: isSelected ? 2 : 1,
-                        borderColor: 'var(--ink)',
-                      }}
-                    >
-                      <div className="ck-label">{node.type}</div>
-                      <div style={{ fontWeight: 600, marginTop: 4 }}>{node.label}</div>
-                    </button>
-                  </React.Fragment>
-                );
-              })
-            )}
-          </section>
+            </section>
+          ) : (
+            <WorkflowDagCanvas
+              nodes={activeTemplate.graph.nodes}
+              edges={activeTemplate.graph.edges}
+              selectedNodeId={activeNode?.id ?? null}
+              onSelectNode={setSelectedNodeId}
+              simulation={simulation}
+            />
+          )}
 
           <aside className="ck-card ck-card-compact" style={{ justifyContent: 'flex-start' }}>
             <div className="ck-label">Node Inspector</div>

@@ -22,6 +22,7 @@
     "test:rls": "pnpm --filter @ckmos/api test:rls",
     "test:load": "pnpm --filter @ckmos/api test:load",
     "test:s3": "pnpm --filter @ckmos/api test:s3",
+    "test:oidc": "pnpm --filter @ckmos/api test:oidc",
     "infra:up": "docker compose -f infra/docker/compose.dev.yml up -d",
     "infra:down": "docker compose -f infra/docker/compose.dev.yml down"
   },
