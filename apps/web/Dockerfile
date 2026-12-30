@@ -1,9 +1,10 @@
-# CKMOS Web — Multi-stage production Dockerfile (build context: repo root)
+# CKMOS Web — Multi-stage standalone production Dockerfile (build context: repo root)
 FROM node:22-alpine AS builder
 WORKDIR /app
 
 ARG NEXT_PUBLIC_API_BASE_URL=http://localhost:4000/api/v1
 ENV NEXT_PUBLIC_API_BASE_URL=$NEXT_PUBLIC_API_BASE_URL
+ENV NEXT_TELEMETRY_DISABLED=1
 
 RUN corepack enable && corepack prepare pnpm@10.0.0 --activate
 
@@ -25,13 +26,13 @@ RUN pnpm --filter @ckmos/design-tokens build \
 FROM node:22-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
+ENV NEXT_TELEMETRY_DISABLED=1
+ENV HOSTNAME=0.0.0.0
+ENV PORT=3000
 USER node
 
-COPY --from=builder --chown=node:node /app/node_modules ./node_modules
-COPY --from=builder --chown=node:node /app/packages ./packages
-COPY --from=builder --chown=node:node /app/apps/web/.next ./apps/web/.next
-COPY --from=builder --chown=node:node /app/apps/web/node_modules ./apps/web/node_modules
-COPY --from=builder --chown=node:node /app/apps/web/package.json ./apps/web/package.json
+COPY --from=builder --chown=node:node /app/apps/web/.next/standalone ./
+COPY --from=builder --chown=node:node /app/apps/web/.next/static ./apps/web/.next/static
 
 EXPOSE 3000
-CMD ["node", "apps/web/node_modules/next/dist/bin/next", "start", "apps/web", "-p", "3000"]
+CMD ["node", "apps/web/server.js"]
