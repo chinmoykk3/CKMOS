@@ -1,7 +1,7 @@
 import { validateWebhookUrl } from '../webhooks/webhook-signing';
 
 export type DeliveryChannel = 'in_app' | 'email' | 'push' | 'sms';
-export type NotificationProviderMode = 'log' | 'webhook';
+export type NotificationProviderMode = 'log' | 'webhook' | 'resend';
 
 export interface NotificationEnvelope {
   notificationId: string;
@@ -60,6 +60,9 @@ export async function dispatchNotificationEnvelope(
   opts: {
     mode: NotificationProviderMode;
     webhookUrl?: string;
+    resendApiKey?: string;
+    emailFrom?: string;
+    emailTo?: string;
     allowHttpLocalhost?: boolean;
     fetchImpl?: typeof fetch;
   },
@@ -76,7 +79,53 @@ export async function dispatchNotificationEnvelope(
   }
 
   if (opts.mode === 'log') {
-    return { channel: envelope.channel, provider: 'log', status: 'DELIVERED', preview };
+    return { channel: 'email' === envelope.channel ? 'email' : envelope.channel, provider: 'log', status: 'DELIVERED', preview };
+  }
+
+  if (opts.mode === 'resend' && envelope.channel === 'email') {
+    if (!opts.resendApiKey || !opts.emailFrom || !opts.emailTo) {
+      return {
+        channel: 'email',
+        provider: 'resend',
+        status: 'SKIPPED',
+        preview,
+        reason: 'RESEND_API_KEY, EMAIL_FROM_ADDRESS, or recipient email is not configured.',
+      };
+    }
+    const doFetch = opts.fetchImpl ?? fetch;
+    try {
+      const res = await doFetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${opts.resendApiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from: opts.emailFrom,
+          to: [opts.emailTo],
+          subject: sanitizeEmailSubject(envelope.title),
+          text: preview,
+        }),
+      });
+      if (!res.ok) {
+        return {
+          channel: 'email',
+          provider: 'resend',
+          status: 'FAILED',
+          preview,
+          reason: `Resend returned HTTP ${res.status}`,
+        };
+      }
+      return { channel: 'email', provider: 'resend', status: 'DELIVERED', preview };
+    } catch (err) {
+      return {
+        channel: 'email',
+        provider: 'resend',
+        status: 'FAILED',
+        preview,
+        reason: err instanceof Error ? err.message : String(err),
+      };
+    }
   }
 
   // Webhook relay mode (e.g. university-managed SMTP/SMS/push relay)

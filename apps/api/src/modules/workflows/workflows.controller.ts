@@ -96,15 +96,52 @@ export class WorkflowsController {
   @Get('executions')
   @ApiQuery({ name: 'cursor', required: false })
   @ApiQuery({ name: 'limit', required: false })
+  @ApiQuery({ name: 'status', required: false })
   @ApiQuery({ name: 'tenant', required: false })
   listExecutions(
     @CurrentActor() actor: AuthActor | undefined,
     @Query('cursor') cursor?: string,
     @Query('limit') limit?: string,
+    @Query('status') status?: string,
     @Query('tenant') tenant?: string,
   ) {
     this.assertWorkflowAdmin(actor);
-    return this.workflows.listExecutions(cursor, limit, tenant);
+    return this.workflows.listExecutions(cursor, limit, tenant, status);
+  }
+
+  @Get('executions/:id')
+  @ApiQuery({ name: 'tenant', required: false })
+  getExecutionDetail(
+    @Param('id') id: string,
+    @CurrentActor() actor: AuthActor | undefined,
+    @Query('tenant') tenant?: string,
+  ) {
+    this.assertWorkflowAdmin(actor);
+    return this.workflows.getExecutionDetail(id, tenant);
+  }
+
+  @Post('executions/:id/cancel')
+  @ApiQuery({ name: 'tenant', required: false })
+  cancelExecution(
+    @Param('id') id: string,
+    @CurrentActor() actor: AuthActor | undefined,
+    @Req() req: Request & { requestId?: string },
+    @Query('tenant') tenant?: string,
+  ) {
+    this.assertWorkflowAdmin(actor);
+    return this.workflows.cancelExecution(id, actor?.userId, req.requestId, tenant);
+  }
+
+  @Post('executions/:id/replay')
+  @ApiQuery({ name: 'tenant', required: false })
+  replayExecution(
+    @Param('id') id: string,
+    @CurrentActor() actor: AuthActor | undefined,
+    @Req() req: Request & { requestId?: string },
+    @Query('tenant') tenant?: string,
+  ) {
+    this.assertWorkflowAdmin(actor);
+    return this.workflows.replayExecution(id, actor?.userId, req.requestId, tenant);
   }
 
   @Get('approvals')

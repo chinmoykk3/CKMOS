@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { AppShell } from '@/components/AppShell';
 import { Button } from '@/components/Button';
 import { WorkflowDagCanvas } from '@/components/WorkflowDagCanvas';
+import { WorkflowExecutionsPanel } from '@/components/WorkflowExecutionsPanel';
 import {
   fetchWorkflowTemplates,
   saveWorkflowDefinitionApi,
@@ -705,6 +706,8 @@ export default function WorkflowsPage() {
             </div>
           )}
         </section>
+
+        <WorkflowExecutionsPanel />
       </div>
     </AppShell>
   );

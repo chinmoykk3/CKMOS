@@ -20,6 +20,7 @@ import { WebhooksService } from './modules/webhooks/webhooks.service';
 import { OutboxDispatcherService } from './modules/webhooks/outbox-dispatcher.service';
 import { FinanceController } from './modules/finance/finance.controller';
 import { FinanceLifecycleController } from './modules/finance/finance-lifecycle.controller';
+import { PaymentGatewayController } from './modules/finance/payment-gateway.controller';
 import { FinanceService } from './modules/finance/finance.service';
 import { AcademicsController } from './modules/academics/academics.controller';
 import { AcademicsService } from './modules/academics/academics.service';
@@ -63,6 +64,7 @@ import { AdmissionsController } from './modules/admissions/admissions.controller
     WebhooksController,
     FinanceController,
     FinanceLifecycleController,
+    PaymentGatewayController,
     ExaminationsController,
     AuditController,
     WorkflowsController,

@@ -10,7 +10,7 @@ import { createRateLimitMiddleware } from './common/rate-limit.middleware';
 import { createMetricsMiddleware } from './common/metrics';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create(AppModule, { rawBody: true });
 
   app.setGlobalPrefix('api/v1');
   app.use(requestIdMiddleware);

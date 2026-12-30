@@ -6,7 +6,7 @@
   "scripts": {
     "build": "node -e \"console.log('Mobile builds run via Expo EAS / npx expo export')\"",
     "typecheck": "node -e \"console.log('Install Expo dependencies inside apps/mobile to typecheck')\"",
-    "test": "node -e \"console.log('Mobile tests pending Expo setup')\"",
+    "test": "node --test src/format.test.mjs",
     "lint": "node -e \"console.log('OK')\"",
     "start": "npx expo start"
   }

@@ -19,6 +19,11 @@ import type { AuthActor } from '../auth/rbac.policy';
 import { getActorDepartmentIds, resolveAccessTier } from '../auth/scope-filter';
 import { TenantService } from '../tenancy/tenant.service';
 import { planWorkflowRun } from './workflow-runner';
+import {
+  buildReplayCorrelationId,
+  canCancelExecution,
+  canReplayExecution,
+} from './execution-state';
 
 @Injectable()
 export class WorkflowsService {
@@ -231,12 +236,21 @@ export class WorkflowsService {
     return planWorkflowRun(template.graph, payload, { attendanceThresholdPct: 75 });
   }
 
-  async listExecutions(cursorRaw?: string, limitRaw?: string, tenantSlug?: string) {
+  async listExecutions(
+    cursorRaw?: string,
+    limitRaw?: string,
+    tenantSlug?: string,
+    statusRaw?: string,
+  ) {
     const tenant = await this.tenants.resolveActiveTenant(tenantSlug);
     const { limit, cursor } = parseCursorPagination(limitRaw, cursorRaw);
+    const statusFilter = statusRaw?.trim().toUpperCase();
     return this.prisma.withTenant(tenant.id, async (tx) => {
       const rows = await tx.workflowExecution.findMany({
-        where: { tenantId: tenant.id },
+        where: {
+          tenantId: tenant.id,
+          ...(statusFilter && statusFilter !== 'ALL' ? { status: statusFilter } : {}),
+        },
         include: {
           version: { include: { workflow: { select: { slug: true, name: true } } } },
           _count: { select: { steps: true } },
@@ -257,8 +271,235 @@ export class WorkflowsService {
           stepCount: ex._count.steps,
           correlationId: ex.correlationId,
           startedAt: ex.startedAt.toISOString(),
+          updatedAt: ex.updatedAt.toISOString(),
         })),
         pagination: page.pagination,
+      };
+    });
+  }
+
+  async getExecutionDetail(id: string, tenantSlug?: string) {
+    const tenant = await this.tenants.resolveActiveTenant(tenantSlug);
+    return this.prisma.withTenant(tenant.id, async (tx) => {
+      const ex = await tx.workflowExecution.findFirst({
+        where: { id, tenantId: tenant.id },
+        include: {
+          version: {
+            include: { workflow: { select: { slug: true, name: true } } },
+          },
+          steps: { orderBy: [{ executedAt: 'asc' }, { id: 'asc' }] },
+          approvals: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
+        },
+      });
+      if (!ex) {
+        throw new NotFoundException({
+          code: 'WORKFLOW_EXECUTION_NOT_FOUND',
+          message: 'Workflow execution was not found in this institution.',
+        });
+      }
+
+      const graph = ex.version.graphJson as unknown as Partial<WorkflowGraph> | null;
+      const nodeLabelMap = new Map<string, string>(
+        Array.isArray(graph?.nodes)
+          ? graph.nodes.map((n) => [n.id, n.label])
+          : [],
+      );
+
+      return {
+        id: ex.id,
+        workflowSlug: ex.version.workflow.slug,
+        workflowName: ex.version.workflow.name,
+        versionId: ex.versionId,
+        version: ex.version.version,
+        status: ex.status,
+        triggerType: ex.triggerType,
+        correlationId: ex.correlationId,
+        startedAt: ex.startedAt.toISOString(),
+        updatedAt: ex.updatedAt.toISOString(),
+        canCancel: canCancelExecution(ex.status),
+        canReplay: canReplayExecution(ex.status),
+        steps: ex.steps.map((s) => ({
+          id: s.id,
+          nodeId: s.nodeId,
+          nodeType: s.nodeType,
+          nodeLabel: nodeLabelMap.get(s.nodeId) ?? s.nodeId,
+          status: s.status,
+          summary: s.summary,
+          executedAt: s.executedAt.toISOString(),
+        })),
+        approvals: ex.approvals.map((a) => ({
+          id: a.id,
+          subject: a.subject,
+          approverRole: a.approverRole,
+          status: a.status,
+          decisionComment: a.decisionComment,
+          decidedAt: a.decidedAt ? a.decidedAt.toISOString() : null,
+          createdAt: a.createdAt.toISOString(),
+        })),
+      };
+    });
+  }
+
+  async cancelExecution(
+    id: string,
+    actorId?: string,
+    requestId?: string,
+    tenantSlug?: string,
+  ) {
+    const tenant = await this.tenants.resolveActiveTenant(tenantSlug);
+    return this.prisma.withTenant(tenant.id, async (tx) => {
+      const ex = await tx.workflowExecution.findFirst({
+        where: { id, tenantId: tenant.id },
+      });
+      if (!ex) {
+        throw new NotFoundException({
+          code: 'WORKFLOW_EXECUTION_NOT_FOUND',
+          message: 'Workflow execution was not found in this institution.',
+        });
+      }
+      if (!canCancelExecution(ex.status)) {
+        throw new BadRequestException({
+          code: 'EXECUTION_NOT_CANCELLABLE',
+          message: `Execution in status ${ex.status} cannot be cancelled.`,
+        });
+      }
+
+      const updated = await tx.workflowExecution.update({
+        where: { id: ex.id },
+        data: { status: 'CANCELLED' },
+      });
+
+      const cancelledApprovals = await tx.approvalRequest.updateMany({
+        where: { tenantId: tenant.id, executionId: ex.id, status: 'PENDING' },
+        data: {
+          status: 'CANCELLED',
+          decidedById: actorId,
+          decisionComment: 'Cancelled with parent workflow execution.',
+          decidedAt: new Date(),
+        },
+      });
+
+      await this.audit.record(tx, {
+        tenantId: tenant.id,
+        actorId,
+        action: 'WORKFLOW_EXECUTION_CANCELLED',
+        entityType: 'WorkflowExecution',
+        entityId: updated.id,
+        metadata: { previousStatus: ex.status, cancelledApprovals: cancelledApprovals.count },
+        requestId,
+      });
+
+      return {
+        id: updated.id,
+        status: updated.status,
+        cancelledApprovals: cancelledApprovals.count,
+      };
+    });
+  }
+
+  async replayExecution(
+    id: string,
+    actorId?: string,
+    requestId?: string,
+    tenantSlug?: string,
+  ) {
+    const tenant = await this.tenants.resolveActiveTenant(tenantSlug);
+    return this.prisma.withTenant(tenant.id, async (tx) => {
+      const [original, settings] = await Promise.all([
+        tx.workflowExecution.findFirst({
+          where: { id, tenantId: tenant.id },
+          include: {
+            version: { include: { workflow: { select: { slug: true, name: true } } } },
+          },
+        }),
+        tx.institutionSettings.findUnique({ where: { tenantId: tenant.id } }),
+      ]);
+      if (!original) {
+        throw new NotFoundException({
+          code: 'WORKFLOW_EXECUTION_NOT_FOUND',
+          message: 'Workflow execution was not found in this institution.',
+        });
+      }
+      if (!canReplayExecution(original.status)) {
+        throw new BadRequestException({
+          code: 'EXECUTION_NOT_REPLAYABLE',
+          message: `Execution in status ${original.status} cannot be replayed. Only FAILED, CANCELLED, or NEEDS_ATTENTION runs are replayable.`,
+        });
+      }
+
+      const baseCorrelationId = original.correlationId.split(':replay:')[0];
+      const outboxEvent = await tx.outboxEvent.findFirst({
+        where: { tenantId: tenant.id, id: baseCorrelationId },
+        select: { payload: true },
+      });
+      const payload =
+        outboxEvent?.payload &&
+        typeof outboxEvent.payload === 'object' &&
+        !Array.isArray(outboxEvent.payload)
+          ? (outboxEvent.payload as Record<string, unknown>)
+          : {};
+
+      const graph = original.version.graphJson as unknown as WorkflowGraph;
+      const plan = planWorkflowRun(graph, payload, {
+        attendanceThresholdPct: settings?.attendanceThresholdPct ?? 75,
+      });
+
+      const replayCorrelationId = buildReplayCorrelationId(original.correlationId);
+      const replayed = await tx.workflowExecution.create({
+        data: {
+          tenantId: tenant.id,
+          versionId: original.versionId,
+          status: plan.finalStatus,
+          correlationId: replayCorrelationId,
+          triggerType: `${original.triggerType}:replay`,
+        },
+      });
+
+      await tx.workflowStepExecution.createMany({
+        data: plan.steps.map((s) => ({
+          tenantId: tenant.id,
+          executionId: replayed.id,
+          nodeId: s.nodeId,
+          nodeType: s.nodeType,
+          status: s.status,
+          summary: s.summary,
+        })),
+      });
+
+      if (plan.pendingApproval) {
+        await tx.approvalRequest.create({
+          data: {
+            tenantId: tenant.id,
+            executionId: replayed.id,
+            subject: plan.pendingApproval.subject,
+            approverRole: plan.pendingApproval.approverRole,
+            requestedById: actorId,
+            status: 'PENDING',
+          },
+        });
+      }
+
+      await this.audit.record(tx, {
+        tenantId: tenant.id,
+        actorId,
+        action: 'WORKFLOW_EXECUTION_REPLAYED',
+        entityType: 'WorkflowExecution',
+        entityId: replayed.id,
+        metadata: {
+          replayedFromId: original.id,
+          version: original.version.version,
+          finalStatus: plan.finalStatus,
+        },
+        requestId,
+      });
+
+      return {
+        id: replayed.id,
+        replayedFromId: original.id,
+        version: original.version.version,
+        status: replayed.status,
+        stepCount: plan.steps.length,
+        correlationId: replayCorrelationId,
       };
     });
   }

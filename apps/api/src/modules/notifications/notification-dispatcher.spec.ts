@@ -57,3 +57,46 @@ test('dispatchNotificationEnvelope blocks SSRF relay URLs and succeeds in log mo
   assert.equal(blocked.status, 'FAILED');
   assert.match(blocked.reason || '', /Blocked relay URL/);
 });
+
+test('dispatchNotificationEnvelope sends sanitized email via Resend adapter and skips when unconfigured', async () => {
+  const skipped = await dispatchNotificationEnvelope(
+    {
+      notificationId: 'n-3',
+      tenantId: 't-1',
+      channel: 'email',
+      recipientRole: 'STUDENT',
+      category: 'NOTICE',
+      title: 'Exam Schedule',
+      body: 'Finals start Monday.',
+    },
+    { mode: 'resend' },
+  );
+  assert.equal(skipped.status, 'SKIPPED');
+  assert.equal(skipped.provider, 'resend');
+
+  let capturedSubject = '';
+  const delivered = await dispatchNotificationEnvelope(
+    {
+      notificationId: 'n-4',
+      tenantId: 't-1',
+      channel: 'email',
+      recipientRole: 'STUDENT',
+      category: 'NOTICE',
+      title: 'Exam\r\nBcc: evil@attacker.test',
+      body: 'Finals start Monday.',
+    },
+    {
+      mode: 'resend',
+      resendApiKey: 're_test_key',
+      emailFrom: 'noreply@university.edu',
+      emailTo: 'student@university.edu',
+      fetchImpl: (async (_url, init) => {
+        const payload = JSON.parse(String(init?.body || '{}'));
+        capturedSubject = payload.subject;
+        return new Response(JSON.stringify({ id: 'email_123' }), { status: 200 });
+      }) as typeof fetch,
+    },
+  );
+  assert.equal(delivered.status, 'DELIVERED');
+  assert.equal(capturedSubject, 'Exam Bcc: evil@attacker.test');
+});

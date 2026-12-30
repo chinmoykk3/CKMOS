@@ -624,10 +624,137 @@ export interface ApprovalRequestView {
   executionId: string | null;
   subject: string;
   approverRole: string;
-  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
   decisionComment: string | null;
   decidedAt: string | null;
   createdAt: string;
+}
+
+export interface WorkflowExecutionSummary {
+  id: string;
+  workflowSlug: string;
+  workflowName: string;
+  version: number;
+  status: string;
+  triggerType: string;
+  stepCount: number;
+  correlationId: string;
+  startedAt: string;
+  updatedAt: string;
+}
+
+export interface WorkflowExecutionStepDetail {
+  id: string;
+  nodeId: string;
+  nodeType: string;
+  nodeLabel: string;
+  status: string;
+  summary: string;
+  executedAt: string;
+}
+
+export interface WorkflowExecutionDetail {
+  id: string;
+  workflowSlug: string;
+  workflowName: string;
+  versionId: string;
+  version: number;
+  status: string;
+  triggerType: string;
+  correlationId: string;
+  startedAt: string;
+  updatedAt: string;
+  canCancel: boolean;
+  canReplay: boolean;
+  steps: WorkflowExecutionStepDetail[];
+  approvals: Array<{
+    id: string;
+    subject: string;
+    approverRole: string;
+    status: string;
+    decisionComment: string | null;
+    decidedAt: string | null;
+    createdAt: string;
+  }>;
+}
+
+export async function fetchWorkflowExecutions(status?: string): Promise<
+  { ok: true; data: WorkflowExecutionSummary[] } | { ok: false; error: string }
+> {
+  try {
+    const url = new URL(`${API_BASE}/workflows/executions`);
+    url.searchParams.set('limit', '25');
+    if (status && status !== 'ALL') url.searchParams.set('status', status);
+    const res = await apiFetch(url.toString(), { cache: 'no-store' });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    const body = (await res.json()) as { data?: WorkflowExecutionSummary[] };
+    return { ok: true, data: Array.isArray(body?.data) ? body.data : [] };
+  } catch {
+    return { ok: false, error: 'Network error while loading workflow executions.' };
+  }
+}
+
+export async function fetchWorkflowExecutionDetail(
+  id: string,
+): Promise<{ ok: true; data: WorkflowExecutionDetail } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/workflows/executions/${encodeURIComponent(id)}`, {
+      cache: 'no-store',
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true, data: (await res.json()) as WorkflowExecutionDetail };
+  } catch {
+    return { ok: false, error: 'Network error while loading execution step trace.' };
+  }
+}
+
+export async function cancelWorkflowExecutionApi(
+  id: string,
+): Promise<{ ok: true; status: string; cancelledApprovals: number } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(
+      `${API_BASE}/workflows/executions/${encodeURIComponent(id)}/cancel`,
+      { method: 'POST' },
+    );
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    const body = (await res.json()) as { status: string; cancelledApprovals: number };
+    return { ok: true, status: body.status, cancelledApprovals: body.cancelledApprovals };
+  } catch {
+    return { ok: false, error: 'Network error while cancelling workflow execution.' };
+  }
+}
+
+export async function replayWorkflowExecutionApi(
+  id: string,
+): Promise<{ ok: true; id: string; version: number; status: string; stepCount: number } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(
+      `${API_BASE}/workflows/executions/${encodeURIComponent(id)}/replay`,
+      { method: 'POST' },
+    );
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    const body = (await res.json()) as {
+      id: string;
+      version: number;
+      status: string;
+      stepCount: number;
+    };
+    return { ok: true, ...body };
+  } catch {
+    return { ok: false, error: 'Network error while replaying workflow execution.' };
+  }
 }
 
 export async function simulateWorkflowTemplateApi(
