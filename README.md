@@ -154,28 +154,7 @@ pnpm dev
 cd apps/ai-service && python -m uvicorn app.main:app --reload --port 8000
 ```
 
-Do not commit real credentials or real student/employee records. Use synthetic development data only.
 
-## Environment configuration (example)
-
-Use environment variables or a secret manager; never hard-code credentials.
-
-```dotenv
-NODE_ENV=development
-APP_BASE_URL=http://localhost:3000
-API_BASE_URL=http://localhost:4000
-DATABASE_URL=postgresql://ckmos:ckmos@localhost:5432/ckmos
-REDIS_URL=redis://localhost:6379
-S3_ENDPOINT=http://localhost:9000
-S3_BUCKET=ckmos-local
-S3_ACCESS_KEY_ID=local-access-key
-S3_SECRET_ACCESS_KEY=local-secret-key
-OIDC_ISSUER_URL=http://localhost:8080/realms/ckmos
-OIDC_CLIENT_ID=ckmos-web
-AI_SERVICE_URL=http://localhost:8000
-```
-
-This is an example only. Production secrets, real provider keys, tenant identifiers, and signing keys must be provisioned securely per environment.
 
 ## Engineering principles
 
