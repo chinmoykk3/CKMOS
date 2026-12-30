@@ -29,6 +29,7 @@ import { AuditController } from './modules/audit/audit.controller';
 import { WorkflowsController } from './modules/workflows/workflows.controller';
 import { WorkflowsService } from './modules/workflows/workflows.service';
 import { OutboxRouterService } from './modules/workflows/outbox-router.service';
+import { WorkflowSchedulerService } from './modules/workflows/workflow-scheduler.service';
 import { NotificationsController } from './modules/notifications/notifications.controller';
 import { NotificationsService } from './modules/notifications/notifications.service';
 import { AssistantController } from './modules/assistant/assistant.controller';
@@ -88,6 +89,7 @@ import { AdmissionsController } from './modules/admissions/admissions.controller
     ExaminationsService,
     WorkflowsService,
     OutboxRouterService,
+    WorkflowSchedulerService,
     NotificationsService,
     StaffService,
     OutboxQueueService,

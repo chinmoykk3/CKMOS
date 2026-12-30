@@ -5,6 +5,7 @@ import { CurrentActor, RequirePermissions } from '../auth/auth.decorators';
 import type { AuthActor } from '../auth/rbac.policy';
 import { ValidateWorkflowGraphDto, SimulateWorkflowDto, DecideApprovalDto } from './dto/workflow.dto';
 import { OutboxRouterService } from './outbox-router.service';
+import { WorkflowSchedulerService } from './workflow-scheduler.service';
 import { WorkflowsService } from './workflows.service';
 
 @ApiTags('workflows')
@@ -15,6 +16,7 @@ export class WorkflowsController {
   constructor(
     private readonly workflows: WorkflowsService,
     private readonly outboxRouter: OutboxRouterService,
+    private readonly scheduler: WorkflowSchedulerService,
   ) {}
 
   @Get('templates')
@@ -97,5 +99,16 @@ export class WorkflowsController {
   @ApiQuery({ name: 'tenant', required: false })
   processOutbox(@Query('tenant') tenant?: string) {
     return this.outboxRouter.processOutbox(tenant);
+  }
+
+  @Get('schedules')
+  @ApiQuery({ name: 'tenant', required: false })
+  listSchedules(@Query('tenant') tenant?: string) {
+    return this.scheduler.listSchedules(tenant);
+  }
+
+  @Post('schedules/tick')
+  tickSchedules() {
+    return this.scheduler.tickAllTenants();
   }
 }
