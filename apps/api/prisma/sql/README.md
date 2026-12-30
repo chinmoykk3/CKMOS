@@ -14,6 +14,7 @@ Apply these scripts **in numeric order** after `prisma db push` (or Prisma schem
 | `008_library.sql` | Creates `LibraryBook` and `LibraryLoan` tables (`BIGINT` paise overdue fines) with `FORCE ROW LEVEL SECURITY`. |
 | `009_hostel_transport.sql` | Creates `HostelRoom`, `HostelAllocation`, `TransportRoute`, and `TransportPass` tables (`BIGINT` paise fees/fares) with `FORCE ROW LEVEL SECURITY`. |
 | `010_hr_payroll.sql` | Creates `PayrollRun` and `PayrollSlip` tables (`BIGINT` paise salaries) with `FORCE ROW LEVEL SECURITY`. |
+| `011_id_cards_and_sequences.sql` | Creates `IdSequence` (atomic sequential ID allotment) and `IdCard` (digital/printable ID cards) with `FORCE ROW LEVEL SECURITY`. |
 
 ## Verification
 

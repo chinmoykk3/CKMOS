@@ -28,10 +28,11 @@ export class ListStaffQueryDto {
 }
 
 export class CreateStaffDto {
-  @ApiProperty({ example: 'FAC-CSE-010' })
+  @ApiPropertyOptional({ example: 'FAC26-CSE-0001', description: 'Optional — auto-allotted sequentially per department when omitted.' })
+  @IsOptional()
   @IsString()
   @MinLength(3)
-  employeeCode!: string;
+  employeeCode?: string;
 
   @ApiProperty({ example: 'Dr. Kavita Deshmukh' })
   @IsString()

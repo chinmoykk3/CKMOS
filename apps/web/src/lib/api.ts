@@ -1925,3 +1925,162 @@ export async function postHrJson(path: string, payload: Record<string, unknown>)
     return { ok: false as const, error: 'Network error while updating payroll.' };
   }
 }
+
+export interface CampusView {
+  id: string;
+  code: string;
+  name: string;
+}
+
+export interface DepartmentAdminView {
+  id: string;
+  code: string;
+  name: string;
+  campusId: string;
+  campusCode: string;
+  campusName: string;
+  studentCount: number;
+  staffCount: number;
+  programmeCount: number;
+  hod: { displayName: string; email: string } | null;
+}
+
+export interface HodAdminView {
+  userId: string;
+  staffId: string | null;
+  employeeCode: string | null;
+  displayName: string;
+  email: string;
+  designation: string;
+  departmentId: string;
+  departmentCode: string;
+  departmentName: string;
+}
+
+export interface IdCardView {
+  id: string;
+  cardNumber: string;
+  holderType: 'STUDENT' | 'FACULTY' | 'HOD' | 'ADMIN';
+  holderId: string;
+  holderCode: string;
+  holderName: string;
+  holderEmail: string;
+  departmentCode: string;
+  designationOrProgramme: string;
+  status: 'ACTIVE' | 'REPLACED' | 'REVOKED';
+  issuedAt: string;
+  validUntil: string;
+}
+
+export async function fetchInstitutionOverview(): Promise<
+  | { ok: true; campuses: CampusView[]; departments: DepartmentAdminView[]; hods: HodAdminView[] }
+  | { ok: false; error: string }
+> {
+  try {
+    const [cRes, dRes, hRes] = await Promise.all([
+      apiFetch(`${API_BASE}/institution/campuses`, { cache: 'no-store' }),
+      apiFetch(`${API_BASE}/institution/departments`, { cache: 'no-store' }),
+      apiFetch(`${API_BASE}/institution/hods`, { cache: 'no-store' }),
+    ]);
+    if (!dRes.ok) {
+      const err = await dRes.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${dRes.status}.` };
+    }
+    const [cB, dB, hB] = await Promise.all([
+      cRes.ok ? cRes.json() : { data: [] },
+      dRes.json(),
+      hRes.ok ? hRes.json() : { data: [] },
+    ]);
+    return { ok: true, campuses: cB.data ?? [], departments: dB.data ?? [], hods: hB.data ?? [] };
+  } catch {
+    return { ok: false, error: 'Network error while loading departments and HODs.' };
+  }
+}
+
+export async function postInstitutionJson(path: string, payload: Record<string, unknown>) {
+  try {
+    const res = await apiFetch(`${API_BASE}/institution/${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false as const, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true as const, data: await res.json() };
+  } catch {
+    return { ok: false as const, error: 'Network error while saving institution record.' };
+  }
+}
+
+export async function fetchIdCards(params?: {
+  holderType?: string;
+  status?: string;
+  q?: string;
+}): Promise<
+  { ok: true; institutionName: string; data: IdCardView[]; scope: string } | { ok: false; error: string }
+> {
+  try {
+    const url = new URL(`${API_BASE}/id-cards`);
+    if (params?.holderType && params.holderType !== 'ALL') url.searchParams.set('holderType', params.holderType);
+    if (params?.status && params.status !== 'ALL') url.searchParams.set('status', params.status);
+    if (params?.q?.trim()) url.searchParams.set('q', params.q.trim());
+    const res = await apiFetch(url.toString(), { cache: 'no-store' });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    const body = (await res.json()) as {
+      institutionName?: string;
+      data?: IdCardView[];
+      scope?: string;
+    };
+    return {
+      ok: true,
+      institutionName: body.institutionName ?? 'CKMOS University',
+      data: body.data ?? [],
+      scope: body.scope ?? 'unknown',
+    };
+  } catch {
+    return { ok: false, error: 'Network error while loading ID cards.' };
+  }
+}
+
+export async function issueIdCardApi(payload: {
+  holderType: 'STUDENT' | 'FACULTY' | 'HOD';
+  holderId: string;
+}): Promise<{ ok: true; data: IdCardView } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/id-cards/issue`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true, data: (await res.json()) as IdCardView };
+  } catch {
+    return { ok: false, error: 'Network error while issuing ID card.' };
+  }
+}
+
+export async function revokeIdCardApi(
+  id: string,
+): Promise<{ ok: true; status: string } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/id-cards/${encodeURIComponent(id)}/revoke`, {
+      method: 'POST',
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    const body = (await res.json()) as { status: string };
+    return { ok: true, status: body.status };
+  } catch {
+    return { ok: false, error: 'Network error while revoking ID card.' };
+  }
+}

@@ -47,6 +47,9 @@ import { GrievancesController } from './modules/grievances/grievances.controller
 import { LibraryController } from './modules/library/library.controller';
 import { CampusController } from './modules/campus/campus.controller';
 import { HrController } from './modules/hr/hr.controller';
+import { InstitutionController } from './modules/institution/institution.controller';
+import { IdCardsController } from './modules/institution/id-cards.controller';
+import { IdCardService } from './modules/institution/id-card.service';
 
 @Module({
   imports: [
@@ -83,6 +86,8 @@ import { HrController } from './modules/hr/hr.controller';
     LibraryController,
     CampusController,
     HrController,
+    InstitutionController,
+    IdCardsController,
   ],
   providers: [
     {
@@ -106,6 +111,7 @@ import { HrController } from './modules/hr/hr.controller';
     NotificationDispatcherService,
     StaffService,
     FacultyAssignmentService,
+    IdCardService,
     OutboxQueueService,
   ],
 })

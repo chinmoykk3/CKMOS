@@ -12,6 +12,7 @@ import type {
 import { buildCursorPage, parseCursorPagination } from '../../common/pagination';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { IdCardService } from '../institution/id-card.service';
 import type { AuthActor } from '../auth/rbac.policy';
 import { getActorDepartmentIds, resolveAccessTier } from '../auth/scope-filter';
 import { TenantService } from '../tenancy/tenant.service';
@@ -32,6 +33,7 @@ export class StudentsService {
     private readonly prisma: PrismaService,
     private readonly tenants: TenantService,
     private readonly audit: AuditService,
+    private readonly idCards: IdCardService,
   ) {}
 
   async list(
@@ -132,11 +134,26 @@ export class StudentsService {
   ): Promise<StudentSummaryDto> {
     const tenant = await this.tenants.resolveActiveTenant(tenantSlug);
     return this.prisma.withTenant(tenant.id, async (tx) => {
+      const dept = await tx.department.findFirst({
+        where: { id: dto.departmentId, tenantId: tenant.id },
+        select: { id: true, code: true },
+      });
+      if (!dept) {
+        throw new NotFoundException({
+          code: 'DEPARTMENT_NOT_FOUND',
+          message: 'Department was not found in this institution.',
+        });
+      }
+
+      const registrationNumber = dto.registrationNumber?.trim()
+        ? dto.registrationNumber.trim().toUpperCase()
+        : await this.idCards.nextAllottedId(tx, tenant.id, 'STU', dept.code);
+
       const duplicate = await tx.student.findUnique({
         where: {
           tenantId_registrationNumber: {
             tenantId: tenant.id,
-            registrationNumber: dto.registrationNumber,
+            registrationNumber,
           },
         },
         select: { id: true },
@@ -144,16 +161,16 @@ export class StudentsService {
       if (duplicate) {
         throw new ConflictException({
           code: 'DUPLICATE_REGISTRATION_NUMBER',
-          message: `Registration number "${dto.registrationNumber}" already exists in this institution.`,
+          message: `Registration number "${registrationNumber}" already exists in this institution.`,
         });
       }
 
       const created = await tx.student.create({
         data: {
           tenantId: tenant.id,
-          registrationNumber: dto.registrationNumber,
-          fullName: dto.fullName,
-          email: dto.email,
+          registrationNumber,
+          fullName: dto.fullName.trim(),
+          email: dto.email.trim().toLowerCase(),
           departmentId: dto.departmentId,
           programmeId: dto.programmeId,
           semester: dto.semester,
@@ -164,12 +181,26 @@ export class StudentsService {
         },
       });
 
+      const idCard = await this.idCards.issueIdCard(tx, tenant.id, {
+        holderType: 'STUDENT',
+        holderId: created.id,
+        holderCode: created.registrationNumber,
+        holderName: created.fullName,
+        holderEmail: created.email,
+        departmentCode: created.department.code,
+        designationOrProgramme: `${created.programme.code} · Sem ${created.semester}`,
+      });
+
       await this.audit.record(tx, {
         tenantId: tenant.id,
         action: 'STUDENT_CREATED',
         entityType: 'Student',
         entityId: created.id,
-        metadata: { registrationNumber: created.registrationNumber },
+        metadata: {
+          registrationNumber: created.registrationNumber,
+          cardNumber: idCard.cardNumber,
+          autoAllottedId: !dto.registrationNumber?.trim(),
+        },
         requestId,
       });
 

@@ -8,6 +8,7 @@ import type {
 import { buildCursorPage, parseCursorPagination } from '../../common/pagination';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { IdCardService } from '../institution/id-card.service';
 import type { AuthActor } from '../auth/rbac.policy';
 import { getActorDepartmentIds, resolveAccessTier } from '../auth/scope-filter';
 import { TenantService } from '../tenancy/tenant.service';
@@ -25,6 +26,7 @@ export class StaffService {
     private readonly tenants: TenantService,
     private readonly audit: AuditService,
     private readonly assignments: FacultyAssignmentService,
+    private readonly idCards: IdCardService,
   ) {}
 
   async list(
@@ -96,23 +98,38 @@ export class StaffService {
   ): Promise<StaffProfileDto> {
     const tenant = await this.tenants.resolveActiveTenant(tenantSlug);
     return this.prisma.withTenant(tenant.id, async (tx) => {
+      const dept = await tx.department.findFirst({
+        where: { id: dto.departmentId, tenantId: tenant.id },
+        select: { id: true, code: true },
+      });
+      if (!dept) {
+        throw new NotFoundException({
+          code: 'DEPARTMENT_NOT_FOUND',
+          message: 'Department was not found in this institution.',
+        });
+      }
+
+      const employeeCode = dto.employeeCode?.trim()
+        ? dto.employeeCode.trim().toUpperCase()
+        : await this.idCards.nextAllottedId(tx, tenant.id, 'FAC', dept.code);
+
       const dup = await tx.staffProfile.findUnique({
         where: {
-          tenantId_employeeCode: { tenantId: tenant.id, employeeCode: dto.employeeCode },
+          tenantId_employeeCode: { tenantId: tenant.id, employeeCode },
         },
         select: { id: true },
       });
       if (dup) {
         throw new ConflictException({
           code: 'DUPLICATE_EMPLOYEE_CODE',
-          message: `Employee code "${dto.employeeCode}" already exists in this institution.`,
+          message: `Employee code "${employeeCode}" already exists in this institution.`,
         });
       }
 
       const created = await tx.staffProfile.create({
         data: {
           tenantId: tenant.id,
-          employeeCode: dto.employeeCode.trim(),
+          employeeCode,
           fullName: dto.fullName.trim(),
           email: dto.email.trim().toLowerCase(),
           departmentId: dto.departmentId,
@@ -121,13 +138,33 @@ export class StaffService {
         include: { department: { select: { code: true, name: true } } },
       });
 
+      const idCard = await this.idCards.issueIdCard(
+        tx,
+        tenant.id,
+        {
+          holderType: 'FACULTY',
+          holderId: created.id,
+          holderCode: created.employeeCode,
+          holderName: created.fullName,
+          holderEmail: created.email,
+          departmentCode: created.department.code,
+          designationOrProgramme: created.designation,
+        },
+        actorId,
+      );
+
       await this.audit.record(tx, {
         tenantId: tenant.id,
         actorId,
         action: 'STAFF_CREATED',
         entityType: 'StaffProfile',
         entityId: created.id,
-        metadata: { employeeCode: created.employeeCode, designation: created.designation },
+        metadata: {
+          employeeCode: created.employeeCode,
+          designation: created.designation,
+          cardNumber: idCard.cardNumber,
+          autoAllottedId: !dto.employeeCode?.trim(),
+        },
         requestId,
       });
 

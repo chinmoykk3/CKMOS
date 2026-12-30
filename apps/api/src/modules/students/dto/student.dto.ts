@@ -38,10 +38,11 @@ export class ListStudentsQueryDto {
 }
 
 export class CreateStudentDto {
-  @ApiProperty({ example: 'CKM26-CSE-1001' })
+  @ApiPropertyOptional({ example: 'STU26-CSE-0001', description: 'Optional — auto-allotted sequentially per department when omitted.' })
+  @IsOptional()
   @IsString()
   @MinLength(3)
-  registrationNumber!: string;
+  registrationNumber?: string;
 
   @ApiProperty({ example: 'Aarav Sharma' })
   @IsString()
