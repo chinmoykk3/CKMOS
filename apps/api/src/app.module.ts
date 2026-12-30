@@ -45,6 +45,7 @@ import { QueueController } from './modules/queue/queue.controller';
 import { AdmissionsController } from './modules/admissions/admissions.controller';
 import { GrievancesController } from './modules/grievances/grievances.controller';
 import { LibraryController } from './modules/library/library.controller';
+import { CampusController } from './modules/campus/campus.controller';
 
 @Module({
   imports: [
@@ -79,6 +80,7 @@ import { LibraryController } from './modules/library/library.controller';
     AdmissionsController,
     GrievancesController,
     LibraryController,
+    CampusController,
   ],
   providers: [
     {

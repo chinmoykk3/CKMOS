@@ -33,6 +33,7 @@ const NAV_ITEMS: NavItem[] = [
   { href: '/notifications', label: 'Notifications', mobileLabel: 'Alerts', portals: ['admin', 'faculty', 'student'] },
   { href: '/grievances', label: 'Grievances', mobileLabel: 'Help', portals: ['admin', 'faculty', 'student'] },
   { href: '/library', label: 'Library', mobileLabel: 'Books', portals: ['admin', 'faculty', 'student'] },
+  { href: '/campus', label: 'Hostel & Bus', mobileLabel: 'Campus', portals: ['admin', 'faculty', 'student'] },
   { href: '/assistant', label: 'Assistant', mobileLabel: 'Ask', portals: ['admin', 'faculty', 'student'] },
   { href: '/documents', label: 'OCR Review', mobileLabel: 'Docs', portals: ['admin'] },
   { href: '/webhooks', label: 'Webhooks', mobileLabel: 'Hooks', portals: ['admin'] },

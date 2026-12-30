@@ -1765,3 +1765,96 @@ export async function returnLibraryLoanApi(
     return { ok: false, error: 'Network error while returning book.' };
   }
 }
+
+export interface HostelRoomView {
+  id: string;
+  blockName: string;
+  roomNumber: string;
+  roomType: string;
+  capacity: number;
+  occupiedCount: number;
+  monthlyFeePaise: string;
+  displayMonthlyFee: string;
+}
+
+export interface HostelAllocationView {
+  id: string;
+  roomId: string;
+  blockName: string;
+  roomNumber: string;
+  studentEmail: string;
+  studentName: string;
+  status: string;
+  allocatedAt: string;
+}
+
+export interface TransportRouteView {
+  id: string;
+  routeCode: string;
+  name: string;
+  vehicleNo: string | null;
+  driverName: string | null;
+  stops: string[];
+  capacity: number;
+  passCount: number;
+  termFarePaise: string;
+  displayTermFare: string;
+}
+
+export interface TransportPassView {
+  id: string;
+  passNo: string;
+  routeId: string;
+  routeCode: string;
+  routeName: string;
+  studentEmail: string;
+  studentName: string;
+  boardingStop: string;
+  status: string;
+  issuedAt: string;
+}
+
+export async function fetchCampusSnapshot(): Promise<{
+  ok: true;
+  rooms: HostelRoomView[];
+  allocations: HostelAllocationView[];
+  routes: TransportRouteView[];
+  passes: TransportPassView[];
+} | { ok: false; error: string }> {
+  try {
+    const [r, a, rt, p] = await Promise.all([
+      apiFetch(`${API_BASE}/campus/hostel/rooms`, { cache: 'no-store' }),
+      apiFetch(`${API_BASE}/campus/hostel/allocations`, { cache: 'no-store' }),
+      apiFetch(`${API_BASE}/campus/transport/routes`, { cache: 'no-store' }),
+      apiFetch(`${API_BASE}/campus/transport/passes`, { cache: 'no-store' }),
+    ]);
+    if (!r.ok || !rt.ok) return { ok: false, error: 'Failed to load hostel/transport data.' };
+    const [rB, aB, rtB, pB] = await Promise.all([r.json(), a.json(), rt.json(), p.json()]);
+    return {
+      ok: true,
+      rooms: rB.data ?? [],
+      allocations: aB.data ?? [],
+      routes: rtB.data ?? [],
+      passes: pB.data ?? [],
+    };
+  } catch {
+    return { ok: false, error: 'Network error while loading hostel and transport records.' };
+  }
+}
+
+export async function postCampusJson(path: string, payload: Record<string, unknown>) {
+  try {
+    const res = await apiFetch(`${API_BASE}/campus/${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false as const, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true as const, data: await res.json() };
+  } catch {
+    return { ok: false as const, error: 'Network error while saving campus record.' };
+  }
+}
