@@ -562,3 +562,40 @@ a {
     padding: 22px;
   }
 }
+
+/* ---- Print / Save as PDF Statements & Receipts ---- */
+.ck-print-only {
+  display: none;
+}
+
+@media print {
+  body {
+    background: #ffffff !important;
+    background-image: none !important;
+  }
+  body::after {
+    display: none !important;
+  }
+  .ck-sidebar,
+  .ck-topbar,
+  .ck-mobile-nav,
+  .ck-no-print {
+    display: none !important;
+  }
+  .ck-shell {
+    display: block !important;
+  }
+  .ck-bento-wrap,
+  .ck-workspace-wrap {
+    max-width: 100% !important;
+    padding: 0 !important;
+  }
+  .ck-card {
+    box-shadow: none !important;
+    break-inside: avoid;
+    border-color: #d4d1c7 !important;
+  }
+  .ck-print-only {
+    display: block !important;
+  }
+}

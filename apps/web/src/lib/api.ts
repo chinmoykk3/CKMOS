@@ -1159,6 +1159,7 @@ export async function requestUploadUrlApi(payload: {
   mimeType: string;
   sizeBytes: number;
   classification: string;
+  checksumSha256?: string;
 }): Promise<
   | { ok: true; data: { documentId: string; uploadUrl: string; storageKey: string; expiresInSec: number } }
   | { ok: false; error: string }

@@ -47,8 +47,28 @@ export default function DocumentsPage() {
   const [mimeType, setMimeType] = useState('application/pdf');
   const [sizeBytes, setSizeBytes] = useState('245760');
   const [classification, setClassification] = useState('CONFIDENTIAL');
-  const [signedNotice, setSignedNotice] = useState<{ label: string; url: string; expiresInSec: number } | null>(null);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [signedNotice, setSignedNotice] = useState<{ label: string; url: string; expiresInSec: number; isDownload?: boolean } | null>(null);
   const [issuingUrl, setIssuingUrl] = useState(false);
+
+  async function computeSha256Hex(file: File): Promise<string | undefined> {
+    if (typeof window === 'undefined' || !window.crypto?.subtle) return undefined;
+    const buf = await file.arrayBuffer();
+    const digest = await window.crypto.subtle.digest('SHA-256', buf);
+    return Array.from(new Uint8Array(digest))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  }
+
+  function handleFilePicked(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0] ?? null;
+    setSelectedFile(file);
+    if (!file) return;
+    setFileName(file.name);
+    if (file.type) setMimeType(file.type);
+    setSizeBytes(String(file.size));
+    setError(null);
+  }
 
   const loadDocs = useCallback(async () => {
     const res = await fetchDocuments();
@@ -64,22 +84,49 @@ export default function DocumentsPage() {
     setIssuingUrl(true);
     setError(null);
     setSignedNotice(null);
+
+    const checksumSha256 = selectedFile ? await computeSha256Hex(selectedFile) : undefined;
     const res = await requestUploadUrlApi({
       fileName: fileName.trim(),
       mimeType,
       sizeBytes: Number(sizeBytes) || 0,
       classification,
+      checksumSha256,
     });
-    if (res.ok) {
+    if (!res.ok) {
+      setError(res.error);
+      setIssuingUrl(false);
+      return;
+    }
+
+    if (selectedFile) {
+      try {
+        const putRes = await fetch(res.data.uploadUrl, {
+          method: 'PUT',
+          headers: { 'Content-Type': selectedFile.type || mimeType },
+          body: selectedFile,
+        });
+        if (!putRes.ok) {
+          setError(`Presigned URL issued, but object upload failed (HTTP ${putRes.status}). Check MinIO bucket and CORS settings.`);
+        } else {
+          setSignedNotice({
+            label: `Uploaded ${selectedFile.name} to object storage (${res.data.storageKey})`,
+            url: res.data.uploadUrl,
+            expiresInSec: res.data.expiresInSec,
+          });
+          setSelectedFile(null);
+        }
+      } catch {
+        setError('Presigned URL issued, but browser PUT to MinIO failed (verify MinIO is running on :9000 and allows CORS from localhost:3000).');
+      }
+    } else {
       setSignedNotice({
         label: `Presigned PUT URL issued (${res.data.storageKey})`,
         url: res.data.uploadUrl,
         expiresInSec: res.data.expiresInSec,
       });
-      await loadDocs();
-    } else {
-      setError(res.error);
     }
+    await loadDocs();
     setIssuingUrl(false);
   }
 
@@ -91,6 +138,7 @@ export default function DocumentsPage() {
         label: `Presigned GET URL for ${doc.fileName}`,
         url: res.downloadUrl,
         expiresInSec: res.expiresInSec,
+        isDownload: true,
       });
     } else {
       setError(res.error);
@@ -163,7 +211,21 @@ export default function DocumentsPage() {
         )}
 
         <form onSubmit={handleRequestUploadUrl} className="ck-card ck-card-compact" style={{ marginBottom: 18 }}>
-          <div className="ck-label">Object Storage Documents (S3 / MinIO Presigned URLs)</div>
+          <div className="ck-label">Object Storage Documents (Direct S3 / MinIO Upload + SHA-256)</div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 8 }}>
+            <input
+              type="file"
+              accept="application/pdf,image/png,image/jpeg,image/webp"
+              aria-label="Choose document to upload"
+              onChange={handleFilePicked}
+              className="ck-meta"
+            />
+            {selectedFile && (
+              <span className="ck-badge ck-badge-mint">
+                Ready: {selectedFile.name} ({Math.max(1, Math.round(selectedFile.size / 1024))} KB)
+              </span>
+            )}
+          </div>
           <div className="ck-filter-bar" style={{ marginBottom: docs.length > 0 ? 10 : 0 }}>
             <input
               type="text"
@@ -206,7 +268,7 @@ export default function DocumentsPage() {
               <option value="PUBLIC">PUBLIC</option>
             </select>
             <Button type="submit" variant="primary" disabled={issuingUrl}>
-              {issuingUrl ? 'Signing…' : 'Issue upload URL'}
+              {issuingUrl ? (selectedFile ? 'Uploading…' : 'Signing…') : (selectedFile ? 'Upload file' : 'Issue upload URL')}
             </Button>
           </div>
 
@@ -214,6 +276,18 @@ export default function DocumentsPage() {
             <div className="ck-notice" style={{ background: 'var(--mint)', marginBottom: 10 }} role="status">
               <div style={{ minWidth: 0 }}>
                 <strong>{signedNotice.label}</strong> (expires in {signedNotice.expiresInSec}s)
+                {signedNotice.isDownload && (
+                  <div style={{ marginTop: 6 }}>
+                    <a
+                      href={signedNotice.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="ck-btn ck-btn-secondary"
+                    >
+                      Open downloaded file
+                    </a>
+                  </div>
+                )}
                 <div className="ck-mono-id" style={{ marginTop: 4, wordBreak: 'break-all', fontSize: '0.72rem' }}>
                   {signedNotice.url}
                 </div>

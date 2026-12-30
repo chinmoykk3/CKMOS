@@ -257,7 +257,22 @@ export default function StudentPortalPage() {
               </section>
 
               <section className="ck-card ck-card-compact col-12">
-                <div className="ck-label">My Fee Invoices</div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                  <div className="ck-label">My Fee Invoices &amp; Statement</div>
+                  <button
+                    type="button"
+                    className="ck-btn ck-btn-secondary ck-no-print"
+                    onClick={() => window.print()}
+                    disabled={invoices.length === 0}
+                  >
+                    Print / Save PDF receipt
+                  </button>
+                </div>
+                {student && (
+                  <div className="ck-print-only ck-meta" style={{ paddingBottom: 8, borderBottom: '1px solid #d4d1c7' }}>
+                    <strong>CKMOS Official Fee Statement</strong> · {student.fullName} ({student.registrationNumber}) · {student.departmentCode} · {student.programmeCode} · Outstanding: {formatMinorUnits(totalBalancePaise, currency)}
+                  </div>
+                )}
                 <div className="ck-table-wrap">
                   <table className="ck-table">
                     <thead>

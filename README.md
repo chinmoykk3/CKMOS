@@ -105,7 +105,9 @@ ckmos/
 - **Web (`apps/web`, Next.js 15 standalone, Editorial Tech Wrapped UI):** 23 routes including dedicated `/login`, `/login/admin`, `/login/faculty`, `/login/student`, `/auth/callback` (OIDC PKCE `S256`), `/`, `/faculty`, `/portal`, `/students`, `/students/[id]`, `/admissions`, `/attendance`, `/examinations`, `/finance` (incl. concessions/refunds/reconciliation panel), `/reports`, `/workflows`, `/approvals`, `/notifications`, `/assistant` (incl. admin `pgvector` KB panel), `/documents`, `/webhooks`, `/audit` — self-hosted `@fontsource` fonts + strict role-locked nav & route guards.
 - **Desktop & Mobile Shells:** `apps/desktop` (Tauri v2 online-first, [ADR-006](docs/adr/006-desktop-online-first.md)), `apps/mobile` (Expo/React Native starter).
 - **Docs, CI & Verified Containers:** `docs/adr/001..008`, [docs/deployment.md](docs/deployment.md), `.github/workflows/ci.yml`, `infra/docker/compose.prod.yml` (validated), `.env.prod.example`, production Dockerfiles built cleanly (`api` `622MB`, `web` standalone `354MB`, `ai-service` `234MB`).
-- **Automated tests & checks:** **65 unit tests passing** (`55` API + `3` design-tokens + `4` workflow-schema + `3` Python AI policy), live RLS verification (`pnpm test:rls` PASS), live burst load benchmark (`pnpm test:load` — all 4 scenarios within p95 budgets).
+- **Automated tests & checks:** **70 unit tests passing** (`60` API + `3` design-tokens + `4` workflow-schema + `3` Python AI policy), `pnpm test:rls` (`FORCE RLS` on 41 tables + immutable `AuditEvent`/`LedgerEntry`), `pnpm test:s3` (MinIO SigV4 round-trip + SHA-256), `pnpm test:oidc` (live Keycloak RS256 + PKCE `S256`), and `pnpm test:load` (all 4 burst scenarios within p95 budgets).
+
+- **Ops & Onboarding:** `/ops` live telemetry dashboard (API/DB health, BullMQ queues, cron schedules, normalized route metrics, notification providers) + `pnpm tenant:provision` idempotent university onboarding CLI.
 
 ### Still planned / production hardening
 
@@ -141,10 +143,7 @@ docker compose -f infra/docker/compose.dev.yml up -d postgres redis
 pnpm db:generate
 pnpm db:push
 # Apply SQL supplements (RLS + pgvector + RAG + Admissions + Finance Lifecycle) to PostgreSQL
-# apps/api/prisma/sql/001_rls_and_pgvector.sql
-# apps/api/prisma/sql/002_knowledge_rag.sql
-# apps/api/prisma/sql/003_admissions.sql
-# apps/api/prisma/sql/004_finance_lifecycle.sql
+# apps/api/prisma/sql/001_rls_and_pgvector.sql .. 005_force_rls_app_role.sql (see sql/README.md)
 pnpm db:seed
 
 # 5. Start Web (:3000) and API (:4000/api/v1, Swagger /api/docs)

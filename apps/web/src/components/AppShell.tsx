@@ -33,6 +33,7 @@ const NAV_ITEMS: NavItem[] = [
   { href: '/assistant', label: 'Assistant', mobileLabel: 'Ask', portals: ['admin', 'faculty', 'student'] },
   { href: '/documents', label: 'OCR Review', mobileLabel: 'Docs', portals: ['admin'] },
   { href: '/webhooks', label: 'Webhooks', mobileLabel: 'Hooks', portals: ['admin'] },
+  { href: '/ops', label: 'System Ops', mobileLabel: 'Ops', portals: ['admin'] },
   { href: '/audit', label: 'Audit Log', mobileLabel: 'Audit', portals: ['admin'] },
 ];
 

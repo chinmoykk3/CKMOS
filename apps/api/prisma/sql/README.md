@@ -1,0 +1,19 @@
+# CKMOS PostgreSQL SQL Supplements
+
+Apply these scripts **in numeric order** after `prisma db push` (or Prisma schema migration) on every isolated university PostgreSQL 16 (`pgvector/pgvector:pg16`) database:
+
+| File | Purpose |
+| --- | --- |
+| `001_rls_and_pgvector.sql` | Enables `pgcrypto` + `vector` extensions and `tenant_isolation_policy` RLS on core ERP tables. |
+| `002_knowledge_rag.sql` | Creates `KnowledgeSource` and `KnowledgeChunk` (`embedding vector(64)`) with tenant RLS. |
+| `003_admissions.sql` | Creates `AdmissionApplication` with unique `(tenantId, applicationNo)` and tenant RLS. |
+| `004_finance_lifecycle.sql` | Creates `Concession`, `Refund`, and `ReconciliationBatch` (`BIGINT` paise) with tenant RLS. |
+| `005_force_rls_app_role.sql` | Creates non-superuser role `ckmos_app_runtime`, revokes `UPDATE`/`DELETE`/`TRUNCATE` on `AuditEvent` & `LedgerEntry`, and applies `FORCE ROW LEVEL SECURITY` to all 41 tenant-owned tables. |
+
+## Verification
+
+```bash
+pnpm test:rls
+```
+
+Must report `probeRole: "ckmos_app_runtime"`, `studentRlsForced: true`, `auditImmutable: true`, `ledgerImmutable: true`, `otherCount: 0`, and `emptyCount: 0`.
