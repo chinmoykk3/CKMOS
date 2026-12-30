@@ -17,6 +17,7 @@
     "test:load": "tsx --env-file=.env scripts/load-bench.ts",
     "test:s3": "tsx --env-file=.env scripts/verify-s3.ts",
     "test:oidc": "tsx --env-file=.env scripts/verify-oidc.ts",
+    "test:rbac": "tsx --env-file=.env scripts/verify-rbac.ts",
     "tenant:provision": "tsx --env-file=.env scripts/provision-university.ts"
   },
   "dependencies": {

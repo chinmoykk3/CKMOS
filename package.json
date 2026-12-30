@@ -23,8 +23,9 @@
     "test:load": "pnpm --filter @ckmos/api test:load",
     "test:s3": "pnpm --filter @ckmos/api test:s3",
     "test:oidc": "pnpm --filter @ckmos/api test:oidc",
+    "test:rbac": "pnpm --filter @ckmos/api test:rbac",
     "tenant:provision": "pnpm --filter @ckmos/api tenant:provision",
-    "verify:all": "pnpm typecheck && pnpm test && pnpm test:rls && pnpm test:s3 && pnpm test:oidc && pnpm test:load",
+    "verify:all": "pnpm typecheck && pnpm test && pnpm test:rls && pnpm test:s3 && pnpm test:oidc && pnpm test:rbac && pnpm test:load",
     "infra:up": "docker compose -f infra/docker/compose.dev.yml up -d",
     "infra:down": "docker compose -f infra/docker/compose.dev.yml down"
   },
