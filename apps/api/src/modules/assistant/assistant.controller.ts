@@ -3,6 +3,7 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   NotFoundException,
   Param,
@@ -25,6 +26,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { CurrentActor, RequirePermissions } from '../auth/auth.decorators';
 import type { AuthActor } from '../auth/rbac.policy';
+import { resolveAccessTier } from '../auth/scope-filter';
 import { TenantService } from '../tenancy/tenant.service';
 import {
   chunkDocumentText,
@@ -106,9 +108,19 @@ export class AssistantController {
     private readonly audit: AuditService,
   ) {}
 
+  private assertKbAdmin(actor: AuthActor | undefined) {
+    if (actor && resolveAccessTier(actor) !== 'admin') {
+      throw new ForbiddenException({
+        code: 'KB_ADMIN_REQUIRED',
+        message: 'Knowledge base management is restricted to administrators.',
+      });
+    }
+  }
+
   @Get('sources')
   @RequirePermissions('workflow:manage')
-  async listSources() {
+  async listSources(@CurrentActor() actor: AuthActor | undefined) {
+    this.assertKbAdmin(actor);
     const tenant = await this.tenants.resolveActiveTenant();
     const rows = await this.prisma.withTenant(tenant.id, (tx) =>
       tx.$queryRaw<KnowledgeSourceRow[]>`
@@ -146,6 +158,7 @@ export class AssistantController {
     @CurrentActor() actor: AuthActor | undefined,
     @Req() req: Request & { requestId?: string },
   ) {
+    this.assertKbAdmin(actor);
     const tenant = await this.tenants.resolveActiveTenant();
     const chunks = chunkDocumentText(dto.content);
     if (chunks.length === 0) {
@@ -216,6 +229,7 @@ export class AssistantController {
     @CurrentActor() actor: AuthActor | undefined,
     @Req() req: Request & { requestId?: string },
   ) {
+    this.assertKbAdmin(actor);
     const tenant = await this.tenants.resolveActiveTenant();
     const deleted = await this.prisma.withTenant(tenant.id, async (tx) => {
       const count = await tx.$executeRaw`

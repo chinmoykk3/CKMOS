@@ -1,8 +1,9 @@
-import { Body, Controller, Get, Param, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, ForbiddenException, Get, Param, Post, Query, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiQuery, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { CurrentActor, RequirePermissions } from '../auth/auth.decorators';
 import type { AuthActor } from '../auth/rbac.policy';
+import { resolveAccessTier } from '../auth/scope-filter';
 import { CreateNotificationDto } from './dto/notification.dto';
 import { NotificationDispatcherService } from './notification-dispatcher.service';
 import { NotificationsService } from './notifications.service';
@@ -16,9 +17,19 @@ export class NotificationsController {
     private readonly dispatcher: NotificationDispatcherService,
   ) {}
 
+  private assertAdmin(actor: AuthActor | undefined) {
+    if (actor && resolveAccessTier(actor) !== 'admin') {
+      throw new ForbiddenException({
+        code: 'NOTIFICATION_ADMIN_REQUIRED',
+        message: 'Global notification publishing and provider settings are restricted to administrators.',
+      });
+    }
+  }
+
   @Get('providers')
   @RequirePermissions('workflow:manage')
-  getProviders() {
+  getProviders(@CurrentActor() actor: AuthActor | undefined) {
+    this.assertAdmin(actor);
     return this.dispatcher.getProviderStatus();
   }
 
@@ -54,6 +65,7 @@ export class NotificationsController {
     @Req() req: Request & { requestId?: string },
     @Query('tenant') tenant?: string,
   ) {
+    this.assertAdmin(actor);
     return this.notifications.create(dto, actor?.userId, req.requestId, tenant);
   }
 

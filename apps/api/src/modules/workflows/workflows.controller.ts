@@ -1,8 +1,9 @@
-import { Body, Controller, Get, Param, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, ForbiddenException, Get, Param, Post, Query, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiQuery, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { CurrentActor, RequirePermissions } from '../auth/auth.decorators';
 import type { AuthActor } from '../auth/rbac.policy';
+import { resolveAccessTier } from '../auth/scope-filter';
 import { ValidateWorkflowGraphDto, SimulateWorkflowDto, DecideApprovalDto } from './dto/workflow.dto';
 import { OutboxRouterService } from './outbox-router.service';
 import { WorkflowSchedulerService } from './workflow-scheduler.service';
@@ -19,19 +20,37 @@ export class WorkflowsController {
     private readonly scheduler: WorkflowSchedulerService,
   ) {}
 
+  private assertWorkflowAdmin(actor: AuthActor | undefined) {
+    if (actor && resolveAccessTier(actor) !== 'admin') {
+      throw new ForbiddenException({
+        code: 'WORKFLOW_ADMIN_REQUIRED',
+        message: 'Workflow automation management is restricted to administrators.',
+      });
+    }
+  }
+
   @Get('templates')
-  listTemplates() {
+  listTemplates(@CurrentActor() actor: AuthActor | undefined) {
+    this.assertWorkflowAdmin(actor);
     return this.workflows.listTemplates();
   }
 
   @Post('validate')
-  validateGraph(@Body() graph: ValidateWorkflowGraphDto) {
+  validateGraph(
+    @Body() graph: ValidateWorkflowGraphDto,
+    @CurrentActor() actor: AuthActor | undefined,
+  ) {
+    this.assertWorkflowAdmin(actor);
     return this.workflows.validateGraph(graph);
   }
 
   @Get('definitions')
   @ApiQuery({ name: 'tenant', required: false })
-  listDefinitions(@Query('tenant') tenant?: string) {
+  listDefinitions(
+    @CurrentActor() actor: AuthActor | undefined,
+    @Query('tenant') tenant?: string,
+  ) {
+    this.assertWorkflowAdmin(actor);
     return this.workflows.listDefinitions(tenant);
   }
 
@@ -43,6 +62,7 @@ export class WorkflowsController {
     @Req() req: Request & { requestId?: string },
     @Query('tenant') tenant?: string,
   ) {
+    this.assertWorkflowAdmin(actor);
     return this.workflows.activateTemplate(slug, actor?.userId, req.requestId, tenant);
   }
 
@@ -50,7 +70,9 @@ export class WorkflowsController {
   simulateTemplate(
     @Param('slug') slug: string,
     @Body() dto: SimulateWorkflowDto,
+    @CurrentActor() actor: AuthActor | undefined,
   ) {
+    this.assertWorkflowAdmin(actor);
     return this.workflows.simulateTemplate(slug, dto.payload);
   }
 
@@ -59,10 +81,12 @@ export class WorkflowsController {
   @ApiQuery({ name: 'limit', required: false })
   @ApiQuery({ name: 'tenant', required: false })
   listExecutions(
+    @CurrentActor() actor: AuthActor | undefined,
     @Query('cursor') cursor?: string,
     @Query('limit') limit?: string,
     @Query('tenant') tenant?: string,
   ) {
+    this.assertWorkflowAdmin(actor);
     return this.workflows.listExecutions(cursor, limit, tenant);
   }
 
@@ -70,10 +94,11 @@ export class WorkflowsController {
   @ApiQuery({ name: 'status', required: false })
   @ApiQuery({ name: 'tenant', required: false })
   listApprovals(
+    @CurrentActor() actor: AuthActor | undefined,
     @Query('status') status?: string,
     @Query('tenant') tenant?: string,
   ) {
-    return this.workflows.listApprovals(status, tenant);
+    return this.workflows.listApprovals(status, tenant, actor);
   }
 
   @Post('approvals/:id/decide')
@@ -97,18 +122,27 @@ export class WorkflowsController {
 
   @Post('process-outbox')
   @ApiQuery({ name: 'tenant', required: false })
-  processOutbox(@Query('tenant') tenant?: string) {
+  processOutbox(
+    @CurrentActor() actor: AuthActor | undefined,
+    @Query('tenant') tenant?: string,
+  ) {
+    this.assertWorkflowAdmin(actor);
     return this.outboxRouter.processOutbox(tenant);
   }
 
   @Get('schedules')
   @ApiQuery({ name: 'tenant', required: false })
-  listSchedules(@Query('tenant') tenant?: string) {
+  listSchedules(
+    @CurrentActor() actor: AuthActor | undefined,
+    @Query('tenant') tenant?: string,
+  ) {
+    this.assertWorkflowAdmin(actor);
     return this.scheduler.listSchedules(tenant);
   }
 
   @Post('schedules/tick')
-  tickSchedules() {
+  tickSchedules(@CurrentActor() actor: AuthActor | undefined) {
+    this.assertWorkflowAdmin(actor);
     return this.scheduler.tickAllTenants();
   }
 }

@@ -16,6 +16,7 @@ import { buildCursorPage, parseCursorPagination } from '../../common/pagination'
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import type { AuthActor } from '../auth/rbac.policy';
+import { getActorDepartmentIds, resolveAccessTier } from '../auth/scope-filter';
 import { TenantService } from '../tenancy/tenant.service';
 import { planWorkflowRun } from './workflow-runner';
 
@@ -175,13 +176,23 @@ export class WorkflowsService {
     });
   }
 
-  async listApprovals(status?: string, tenantSlug?: string) {
+  async listApprovals(status?: string, tenantSlug?: string, actor?: AuthActor) {
     const tenant = await this.tenants.resolveActiveTenant(tenantSlug);
+    const tier = resolveAccessTier(actor);
+    const deptIds = getActorDepartmentIds(actor);
+
     return this.prisma.withTenant(tenant.id, async (tx) => {
       const rows = await tx.approvalRequest.findMany({
         where: {
           tenantId: tenant.id,
           ...(status?.trim() ? { status: status.trim().toUpperCase() } : {}),
+          ...(tier === 'hod'
+            ? {
+                approverRole: 'HOD',
+                scopeType: 'DEPARTMENT',
+                scopeId: { in: deptIds },
+              }
+            : {}),
         },
         orderBy: { createdAt: 'desc' },
         take: 100,
@@ -225,7 +236,9 @@ export class WorkflowsService {
         });
       }
 
-      // Re-check authority at decision time
+      // Re-check authority and department scope at decision time
+      const tier = resolveAccessTier(actor);
+      const deptIds = getActorDepartmentIds(actor);
       const canDecide =
         !actor ||
         actor.roles.includes('SUPER_ADMIN') ||
@@ -234,6 +247,16 @@ export class WorkflowsService {
         throw new ForbiddenException({
           code: 'APPROVER_ROLE_REQUIRED',
           message: `Role ${reqRow.approverRole} (or SUPER_ADMIN) is required to decide this approval.`,
+        });
+      }
+      if (
+        tier === 'hod' &&
+        reqRow.scopeType === 'DEPARTMENT' &&
+        (!reqRow.scopeId || !deptIds.includes(reqRow.scopeId))
+      ) {
+        throw new ForbiddenException({
+          code: 'DEPARTMENT_SCOPE_MISMATCH',
+          message: 'HODs can only decide approval requests for their own department.',
         });
       }
 

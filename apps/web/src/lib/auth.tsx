@@ -43,9 +43,12 @@ const FACULTY_ALLOWED_PREFIXES = [
 
 const STUDENT_ALLOWED_PREFIXES = ['/portal', '/notifications', '/assistant'];
 
-export function canAccessRoute(portal: PortalKind, pathname: string): boolean {
+export function canAccessRoute(portal: PortalKind, pathname: string, isHod = false): boolean {
   if (portal === 'admin') return true;
   if (portal === 'faculty') {
+    if (isHod && (pathname === '/approvals' || pathname.startsWith('/approvals/'))) {
+      return true;
+    }
     return FACULTY_ALLOWED_PREFIXES.some(
       (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
     );

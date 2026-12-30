@@ -15,6 +15,7 @@ interface NavItem {
   label: string;
   mobileLabel: string;
   portals: PortalKind[];
+  hodAllowed?: boolean;
 }
 
 const NAV_ITEMS: NavItem[] = [
@@ -28,7 +29,7 @@ const NAV_ITEMS: NavItem[] = [
   { href: '/finance', label: 'Finance', mobileLabel: 'Fees', portals: ['admin'] },
   { href: '/reports', label: 'Reports', mobileLabel: 'Reports', portals: ['admin', 'faculty'] },
   { href: '/workflows', label: 'Workflow Studio', mobileLabel: 'Flows', portals: ['admin'] },
-  { href: '/approvals', label: 'Approvals', mobileLabel: 'Inbox', portals: ['admin'] },
+  { href: '/approvals', label: 'Approvals', mobileLabel: 'Inbox', portals: ['admin'], hodAllowed: true },
   { href: '/notifications', label: 'Notifications', mobileLabel: 'Alerts', portals: ['admin', 'faculty', 'student'] },
   { href: '/assistant', label: 'Assistant', mobileLabel: 'Ask', portals: ['admin', 'faculty', 'student'] },
   { href: '/documents', label: 'OCR Review', mobileLabel: 'Docs', portals: ['admin'] },
@@ -87,8 +88,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const badge = isHod
     ? { label: `HOD${session.user.departmentCode ? ` · ${session.user.departmentCode}` : ''}`, bg: 'var(--ink)', ink: 'var(--mint)' }
     : PORTAL_BADGE[portal];
-  const visibleItems = NAV_ITEMS.filter((item) => item.portals.includes(portal));
-  const allowed = canAccessRoute(portal, pathname);
+  const visibleItems = NAV_ITEMS.filter(
+    (item) => item.portals.includes(portal) || (isHod && item.hodAllowed),
+  );
+  const allowed = canAccessRoute(portal, pathname, isHod);
 
   return (
     <div className="ck-shell">
