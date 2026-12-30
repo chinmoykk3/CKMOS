@@ -40,6 +40,7 @@ const FACULTY_ALLOWED_PREFIXES = [
   '/grievances',
   '/library',
   '/campus',
+  '/payroll',
   '/notifications',
   '/assistant',
 ];

@@ -353,6 +353,50 @@ export class CampusController {
     });
   }
 
+  @Post('hostel/allocations/:id/vacate')
+  @RequirePermissions('workflow:manage')
+  @ApiQuery({ name: 'tenant', required: false })
+  async vacateAllocation(
+    @Param('id') id: string,
+    @CurrentActor() actor: AuthActor | undefined,
+    @Req() req: Request & { requestId?: string },
+    @Query('tenant') tenantSlug?: string,
+  ) {
+    this.assertAdmin(actor);
+    const tenant = await this.tenants.resolveActiveTenant(tenantSlug);
+    return this.prisma.withTenant(tenant.id, async (tx) => {
+      const rows = await tx.$queryRawUnsafe<Array<{ id: string; roomId: string; status: string }>>(
+        `SELECT "id","roomId","status" FROM "HostelAllocation" WHERE "tenantId" = $1 AND "id" = $2 LIMIT 1`,
+        tenant.id,
+        id,
+      );
+      const alloc = rows[0];
+      if (!alloc) throw new NotFoundException({ code: 'ALLOCATION_NOT_FOUND', message: 'Hostel allocation not found.' });
+      if (alloc.status === 'VACATED') {
+        throw new BadRequestException({ code: 'ALREADY_VACATED', message: 'Bed is already vacated.' });
+      }
+      await tx.$queryRawUnsafe(
+        `UPDATE "HostelAllocation" SET "status" = 'VACATED', "vacatedAt" = now() WHERE "tenantId" = $1 AND "id" = $2`,
+        tenant.id,
+        id,
+      );
+      await tx.$queryRawUnsafe(
+        `UPDATE "HostelRoom" SET "occupiedCount" = GREATEST(0, "occupiedCount" - 1) WHERE "tenantId" = $1 AND "id" = $2`,
+        tenant.id,
+        alloc.roomId,
+      );
+      await this.audit.record(tx, {
+        tenantId: tenant.id,
+        actorId: actor?.userId,
+        action: 'HOSTEL_BED_VACATED',
+        entityType: 'HostelAllocation',
+        entityId: id,
+        requestId: req.requestId,
+      });
+      return { id, status: 'VACATED' };
+    });
+  }
+
   // ---------- TRANSPORT ----------
 
   @Get('transport/routes')
@@ -567,6 +611,51 @@ export class CampusController {
         requestId: req.requestId,
       });
       return { id: inserted[0].id, passNo, routeCode: route.routeCode, routeName: route.name, status: 'ACTIVE' };
+    });
+  }
+
+  @Post('transport/passes/:id/cancel')
+  @RequirePermissions('workflow:manage')
+  @ApiQuery({ name: 'tenant', required: false })
+  async cancelPass(
+    @Param('id') id: string,
+    @CurrentActor() actor: AuthActor | undefined,
+    @Req() req: Request & { requestId?: string },
+    @Query('tenant') tenantSlug?: string,
+  ) {
+    this.assertAdmin(actor);
+    const tenant = await this.tenants.resolveActiveTenant(tenantSlug);
+    return this.prisma.withTenant(tenant.id, async (tx) => {
+      const rows = await tx.$queryRawUnsafe<Array<{ id: string; routeId: string; status: string; passNo: string }>>(
+        `SELECT "id","routeId","status","passNo" FROM "TransportPass" WHERE "tenantId" = $1 AND "id" = $2 LIMIT 1`,
+        tenant.id,
+        id,
+      );
+      const pass = rows[0];
+      if (!pass) throw new NotFoundException({ code: 'PASS_NOT_FOUND', message: 'Transport pass not found.' });
+      if (pass.status === 'CANCELLED') {
+        throw new BadRequestException({ code: 'ALREADY_CANCELLED', message: 'Transport pass is already cancelled.' });
+      }
+      await tx.$queryRawUnsafe(
+        `UPDATE "TransportPass" SET "status" = 'CANCELLED' WHERE "tenantId" = $1 AND "id" = $2`,
+        tenant.id,
+        id,
+      );
+      await tx.$queryRawUnsafe(
+        `UPDATE "TransportRoute" SET "passCount" = GREATEST(0, "passCount" - 1) WHERE "tenantId" = $1 AND "id" = $2`,
+        tenant.id,
+        pass.routeId,
+      );
+      await this.audit.record(tx, {
+        tenantId: tenant.id,
+        actorId: actor?.userId,
+        action: 'TRANSPORT_PASS_CANCELLED',
+        entityType: 'TransportPass',
+        entityId: id,
+        metadata: { passNo: pass.passNo },
+        requestId: req.requestId,
+      });
+      return { id, status: 'CANCELLED' };
     });
   }
 }

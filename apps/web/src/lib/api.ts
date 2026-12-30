@@ -1858,3 +1858,70 @@ export async function postCampusJson(path: string, payload: Record<string, unkno
     return { ok: false as const, error: 'Network error while saving campus record.' };
   }
 }
+
+export interface PayrollRunView {
+  id: string;
+  periodMonth: string;
+  status: string;
+  staffCount: number;
+  totalNetPaise: string;
+  displayTotalNet: string;
+  approvedAt: string | null;
+  createdAt: string;
+}
+
+export interface PayrollSlipView {
+  id: string;
+  runId: string;
+  employeeCode: string;
+  employeeName: string;
+  employeeEmail: string;
+  designation: string;
+  periodMonth: string;
+  status: string;
+  displayBasic: string;
+  displayAllowances: string;
+  displayDeductions: string;
+  displayNet: string;
+}
+
+export async function fetchPayrollRuns(): Promise<{ ok: true; data: PayrollRunView[] } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/hr/runs`, { cache: 'no-store' });
+    if (!res.ok) return { ok: false, error: `API returned HTTP ${res.status}.` };
+    const body = (await res.json()) as { data?: PayrollRunView[] };
+    return { ok: true, data: body.data ?? [] };
+  } catch {
+    return { ok: false, error: 'Network error while loading payroll runs.' };
+  }
+}
+
+export async function fetchPayrollSlips(periodMonth?: string): Promise<{ ok: true; data: PayrollSlipView[] } | { ok: false; error: string }> {
+  try {
+    const url = new URL(`${API_BASE}/hr/slips`);
+    if (periodMonth?.trim()) url.searchParams.set('periodMonth', periodMonth.trim());
+    const res = await apiFetch(url.toString(), { cache: 'no-store' });
+    if (!res.ok) return { ok: false, error: `API returned HTTP ${res.status}.` };
+    const body = (await res.json()) as { data?: PayrollSlipView[] };
+    return { ok: true, data: body.data ?? [] };
+  } catch {
+    return { ok: false, error: 'Network error while loading payslips.' };
+  }
+}
+
+export async function postHrJson(path: string, payload: Record<string, unknown>) {
+  try {
+    const res = await apiFetch(`${API_BASE}/hr/${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false as const, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true as const, data: await res.json() };
+  } catch {
+    return { ok: false as const, error: 'Network error while updating payroll.' };
+  }
+}

@@ -38,6 +38,15 @@ export default function CampusPage() {
   const [routeCap, setRouteCap] = useState('40');
   const [routeFare, setRouteFare] = useState('450000');
 
+  const [allocRoomId, setAllocRoomId] = useState('');
+  const [allocEmail, setAllocEmail] = useState('');
+  const [allocName, setAllocName] = useState('');
+
+  const [passRouteId, setPassRouteId] = useState('');
+  const [passEmail, setPassEmail] = useState('');
+  const [passName, setPassName] = useState('');
+  const [passStop, setPassStop] = useState('');
+
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -47,6 +56,8 @@ export default function CampusPage() {
       setAllocations(res.allocations);
       setRoutes(res.routes);
       setPasses(res.passes);
+      setAllocRoomId((prev) => prev || res.rooms.find((r) => r.occupiedCount < r.capacity)?.id || '');
+      setPassRouteId((prev) => prev || res.routes.find((rt) => rt.passCount < rt.capacity)?.id || '');
     } else setError(res.error);
     setLoading(false);
   }, []);
@@ -94,6 +105,72 @@ export default function CampusPage() {
     } else setError(res.error);
   }
 
+  async function handleAllocateBed(e: React.FormEvent) {
+    e.preventDefault();
+    if (!allocRoomId) return;
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+    const res = await postCampusJson('hostel/allocations', {
+      roomId: allocRoomId,
+      studentEmail: allocEmail,
+      studentName: allocName,
+    });
+    setSaving(false);
+    if (res.ok) {
+      setAllocEmail('');
+      setAllocName('');
+      setNotice(`Allocated bed in ${res.data.blockName}-${res.data.roomNumber}.`);
+      await load();
+    } else setError(res.error);
+  }
+
+  async function handleVacateBed(id: string) {
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+    const res = await postCampusJson(`hostel/allocations/${encodeURIComponent(id)}/vacate`, {});
+    setSaving(false);
+    if (res.ok) {
+      setNotice('Bed vacated and room occupancy updated.');
+      await load();
+    } else setError(res.error);
+  }
+
+  async function handleIssuePass(e: React.FormEvent) {
+    e.preventDefault();
+    if (!passRouteId) return;
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+    const res = await postCampusJson('transport/passes', {
+      routeId: passRouteId,
+      studentEmail: passEmail,
+      studentName: passName,
+      boardingStop: passStop,
+    });
+    setSaving(false);
+    if (res.ok) {
+      setPassEmail('');
+      setPassName('');
+      setPassStop('');
+      setNotice(`Issued bus pass ${res.data.passNo} on route ${res.data.routeCode}.`);
+      await load();
+    } else setError(res.error);
+  }
+
+  async function handleCancelPass(id: string) {
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+    const res = await postCampusJson(`transport/passes/${encodeURIComponent(id)}/cancel`, {});
+    setSaving(false);
+    if (res.ok) {
+      setNotice('Transport pass cancelled and seat released.');
+      await load();
+    } else setError(res.error);
+  }
+
   return (
     <AppShell>
       <div className="ck-workspace-wrap">
@@ -122,16 +199,33 @@ export default function CampusPage() {
         ) : tab === 'hostel' ? (
           <div style={{ display: 'grid', gap: 16 }}>
             {isAdmin && (
-              <section className="ck-card ck-card-compact">
-                <div className="ck-label">Add Hostel Room</div>
-                <form onSubmit={(e) => void handleAddRoom(e)} style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  <input className="ck-input" placeholder="Block" value={blockName} onChange={(e) => setBlockName(e.target.value)} required style={{ width: 90 }} />
-                  <input className="ck-input" placeholder="Room No" value={roomNumber} onChange={(e) => setRoomNumber(e.target.value)} required style={{ width: 110 }} />
-                  <input className="ck-input ck-mono-id" type="number" min={1} max={20} placeholder="Beds" value={roomCap} onChange={(e) => setRoomCap(e.target.value)} style={{ width: 80 }} />
-                  <input className="ck-input ck-mono-id" placeholder="Fee (paise)" value={roomFee} onChange={(e) => setRoomFee(e.target.value)} style={{ width: 130 }} />
-                  <Button variant="primary" type="submit" disabled={saving}>Add room</Button>
-                </form>
-              </section>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 16 }}>
+                <section className="ck-card ck-card-compact">
+                  <div className="ck-label">Add Hostel Room</div>
+                  <form onSubmit={(e) => void handleAddRoom(e)} style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <input className="ck-input" placeholder="Block" value={blockName} onChange={(e) => setBlockName(e.target.value)} required style={{ width: 80 }} />
+                    <input className="ck-input" placeholder="Room No" value={roomNumber} onChange={(e) => setRoomNumber(e.target.value)} required style={{ width: 100 }} />
+                    <input className="ck-input ck-mono-id" type="number" min={1} max={20} placeholder="Beds" value={roomCap} onChange={(e) => setRoomCap(e.target.value)} style={{ width: 70 }} />
+                    <input className="ck-input ck-mono-id" placeholder="Fee (paise)" value={roomFee} onChange={(e) => setRoomFee(e.target.value)} style={{ width: 120 }} />
+                    <Button variant="primary" type="submit" disabled={saving}>Add room</Button>
+                  </form>
+                </section>
+                <section className="ck-card ck-card-compact">
+                  <div className="ck-label">Allocate Bed</div>
+                  <form onSubmit={(e) => void handleAllocateBed(e)} style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <select className="ck-select" value={allocRoomId} onChange={(e) => setAllocRoomId(e.target.value)}>
+                      {rooms.map((r) => (
+                        <option key={r.id} value={r.id} disabled={r.occupiedCount >= r.capacity}>
+                          {r.blockName}-{r.roomNumber} ({r.occupiedCount}/{r.capacity})
+                        </option>
+                      ))}
+                    </select>
+                    <input className="ck-input" placeholder="Student name" value={allocName} onChange={(e) => setAllocName(e.target.value)} required style={{ flex: 1, minWidth: 130 }} />
+                    <input className="ck-input" type="email" placeholder="Student email" value={allocEmail} onChange={(e) => setAllocEmail(e.target.value)} required style={{ flex: 1, minWidth: 150 }} />
+                    <Button variant="primary" type="submit" disabled={saving || rooms.length === 0}>Allocate</Button>
+                  </form>
+                </section>
+              </div>
             )}
             <section className="ck-card ck-card-compact">
               <div className="ck-label">Rooms ({rooms.length})</div>
@@ -162,13 +256,22 @@ export default function CampusPage() {
               ) : (
                 <div className="ck-table-wrap">
                   <table className="ck-table">
-                    <thead><tr><th>Room</th><th>Student</th><th>Status</th></tr></thead>
+                    <thead><tr><th>Room</th><th>Student</th><th>Status</th>{isAdmin && <th>Action</th>}</tr></thead>
                     <tbody>
                       {allocations.map((a) => (
                         <tr key={a.id}>
                           <td className="ck-mono-id">{a.blockName}-{a.roomNumber}</td>
                           <td>{a.studentName} <span className="ck-mono-id" style={{ fontSize: '0.7rem', opacity: 0.7 }}>({a.studentEmail})</span></td>
-                          <td><span className="ck-badge ck-badge-mint">{a.status}</span></td>
+                          <td><span className={a.status === 'ACTIVE' ? 'ck-badge ck-badge-mint' : 'ck-badge'}>{a.status}</span></td>
+                          {isAdmin && (
+                            <td>
+                              {a.status === 'ACTIVE' ? (
+                                <Button variant="secondary" disabled={saving} onClick={() => void handleVacateBed(a.id)}>
+                                  Vacate
+                                </Button>
+                              ) : '—'}
+                            </td>
+                          )}
                         </tr>
                       ))}
                     </tbody>
@@ -180,16 +283,34 @@ export default function CampusPage() {
         ) : (
           <div style={{ display: 'grid', gap: 16 }}>
             {isAdmin && (
-              <section className="ck-card ck-card-compact">
-                <div className="ck-label">Add Bus Route</div>
-                <form onSubmit={(e) => void handleAddRoute(e)} style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  <input className="ck-input ck-mono-id" placeholder="Code (R-01)" value={routeCode} onChange={(e) => setRouteCode(e.target.value)} required style={{ width: 110 }} />
-                  <input className="ck-input" placeholder="Route name" value={routeName} onChange={(e) => setRouteName(e.target.value)} required style={{ flex: 1, minWidth: 180 }} />
-                  <input className="ck-input ck-mono-id" type="number" min={1} max={120} placeholder="Seats" value={routeCap} onChange={(e) => setRouteCap(e.target.value)} style={{ width: 80 }} />
-                  <input className="ck-input ck-mono-id" placeholder="Fare (paise)" value={routeFare} onChange={(e) => setRouteFare(e.target.value)} style={{ width: 130 }} />
-                  <Button variant="primary" type="submit" disabled={saving}>Add route</Button>
-                </form>
-              </section>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 16 }}>
+                <section className="ck-card ck-card-compact">
+                  <div className="ck-label">Add Bus Route</div>
+                  <form onSubmit={(e) => void handleAddRoute(e)} style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <input className="ck-input ck-mono-id" placeholder="Code (R-01)" value={routeCode} onChange={(e) => setRouteCode(e.target.value)} required style={{ width: 100 }} />
+                    <input className="ck-input" placeholder="Route name" value={routeName} onChange={(e) => setRouteName(e.target.value)} required style={{ flex: 1, minWidth: 150 }} />
+                    <input className="ck-input ck-mono-id" type="number" min={1} max={120} placeholder="Seats" value={routeCap} onChange={(e) => setRouteCap(e.target.value)} style={{ width: 70 }} />
+                    <input className="ck-input ck-mono-id" placeholder="Fare (paise)" value={routeFare} onChange={(e) => setRouteFare(e.target.value)} style={{ width: 120 }} />
+                    <Button variant="primary" type="submit" disabled={saving}>Add route</Button>
+                  </form>
+                </section>
+                <section className="ck-card ck-card-compact">
+                  <div className="ck-label">Issue Bus Pass</div>
+                  <form onSubmit={(e) => void handleIssuePass(e)} style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <select className="ck-select" value={passRouteId} onChange={(e) => setPassRouteId(e.target.value)}>
+                      {routes.map((rt) => (
+                        <option key={rt.id} value={rt.id} disabled={rt.passCount >= rt.capacity}>
+                          {rt.routeCode} ({rt.passCount}/{rt.capacity})
+                        </option>
+                      ))}
+                    </select>
+                    <input className="ck-input" placeholder="Student name" value={passName} onChange={(e) => setPassName(e.target.value)} required style={{ flex: 1, minWidth: 120 }} />
+                    <input className="ck-input" type="email" placeholder="Student email" value={passEmail} onChange={(e) => setPassEmail(e.target.value)} required style={{ flex: 1, minWidth: 140 }} />
+                    <input className="ck-input" placeholder="Boarding stop" value={passStop} onChange={(e) => setPassStop(e.target.value)} required style={{ width: 130 }} />
+                    <Button variant="primary" type="submit" disabled={saving || routes.length === 0}>Issue pass</Button>
+                  </form>
+                </section>
+              </div>
             )}
             <section className="ck-card ck-card-compact">
               <div className="ck-label">Routes ({routes.length})</div>
@@ -219,7 +340,7 @@ export default function CampusPage() {
               ) : (
                 <div className="ck-table-wrap">
                   <table className="ck-table">
-                    <thead><tr><th>Pass No</th><th>Route</th><th>Student</th><th>Stop</th><th>Status</th></tr></thead>
+                    <thead><tr><th>Pass No</th><th>Route</th><th>Student</th><th>Stop</th><th>Status</th>{isAdmin && <th>Action</th>}</tr></thead>
                     <tbody>
                       {passes.map((p) => (
                         <tr key={p.id}>
@@ -227,7 +348,16 @@ export default function CampusPage() {
                           <td className="ck-mono-id">{p.routeCode}</td>
                           <td>{p.studentName}</td>
                           <td>{p.boardingStop}</td>
-                          <td><span className="ck-badge ck-badge-mint">{p.status}</span></td>
+                          <td><span className={p.status === 'ACTIVE' ? 'ck-badge ck-badge-mint' : 'ck-badge'}>{p.status}</span></td>
+                          {isAdmin && (
+                            <td>
+                              {p.status === 'ACTIVE' ? (
+                                <Button variant="secondary" disabled={saving} onClick={() => void handleCancelPass(p.id)}>
+                                  Cancel
+                                </Button>
+                              ) : '—'}
+                            </td>
+                          )}
                         </tr>
                       ))}
                     </tbody>

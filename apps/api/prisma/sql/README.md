@@ -13,6 +13,7 @@ Apply these scripts **in numeric order** after `prisma db push` (or Prisma schem
 | `007_grievances.sql` | Creates `GrievanceTicket` table for student/faculty/staff helpdesk tickets with `FORCE ROW LEVEL SECURITY` and role/department scoping. |
 | `008_library.sql` | Creates `LibraryBook` and `LibraryLoan` tables (`BIGINT` paise overdue fines) with `FORCE ROW LEVEL SECURITY`. |
 | `009_hostel_transport.sql` | Creates `HostelRoom`, `HostelAllocation`, `TransportRoute`, and `TransportPass` tables (`BIGINT` paise fees/fares) with `FORCE ROW LEVEL SECURITY`. |
+| `010_hr_payroll.sql` | Creates `PayrollRun` and `PayrollSlip` tables (`BIGINT` paise salaries) with `FORCE ROW LEVEL SECURITY`. |
 
 ## Verification
 
