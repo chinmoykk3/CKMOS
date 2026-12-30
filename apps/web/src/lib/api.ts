@@ -582,6 +582,31 @@ export async function activateWorkflowTemplateApi(
   }
 }
 
+export async function saveWorkflowDefinitionApi(payload: {
+  slug: string;
+  name: string;
+  description?: string;
+  graph: WorkflowTemplateView['graph'];
+}): Promise<{ ok: true; version: number; slug: string } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/workflows/definitions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      const issues = err?.fieldErrors?.issues;
+      const suffix = Array.isArray(issues) && issues.length > 0 ? ` (${issues.join('; ')})` : '';
+      return { ok: false, error: `${err?.message || `API returned HTTP ${res.status}.`}${suffix}` };
+    }
+    const body = (await res.json()) as { version: number; slug: string };
+    return { ok: true, version: body.version, slug: body.slug };
+  } catch {
+    return { ok: false, error: 'Network error while saving custom workflow version.' };
+  }
+}
+
 export interface WorkflowSimulationView {
   finalStatus: 'SUCCEEDED' | 'WAITING_FOR_APPROVAL';
   steps: Array<{

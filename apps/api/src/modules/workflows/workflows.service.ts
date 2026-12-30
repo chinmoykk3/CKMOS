@@ -133,6 +133,93 @@ export class WorkflowsService {
     });
   }
 
+  async saveCustomDefinition(
+    input: { slug: string; name: string; description?: string; graph: WorkflowGraph },
+    actorId?: string,
+    requestId?: string,
+    tenantSlug?: string,
+  ) {
+    const cleanSlug = input.slug
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9-]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+    if (cleanSlug.length < 2) {
+      throw new BadRequestException({
+        code: 'INVALID_WORKFLOW_SLUG',
+        message: 'Workflow slug must contain at least 2 letters or numbers.',
+      });
+    }
+
+    const validation = validateWorkflowGraph(input.graph);
+    if (!validation.valid) {
+      throw new BadRequestException({
+        code: 'INVALID_WORKFLOW_GRAPH',
+        message: 'Workflow graph failed strict DAG validation.',
+        fieldErrors: { issues: validation.issues.map((i) => `${i.code}: ${i.message}`) },
+      });
+    }
+
+    const tenant = await this.tenants.resolveActiveTenant(tenantSlug);
+    return this.prisma.withTenant(tenant.id, async (tx) => {
+      const def = await tx.workflowDefinition.upsert({
+        where: { tenantId_slug: { tenantId: tenant.id, slug: cleanSlug } },
+        update: {
+          status: 'ACTIVE',
+          name: input.name.trim(),
+          description: input.description?.trim() || null,
+        },
+        create: {
+          tenantId: tenant.id,
+          slug: cleanSlug,
+          name: input.name.trim(),
+          description: input.description?.trim() || null,
+          status: 'ACTIVE',
+        },
+      });
+
+      const lastVer = await tx.workflowVersion.findFirst({
+        where: { workflowId: def.id },
+        orderBy: { version: 'desc' },
+        select: { version: true },
+      });
+      const nextVersion = (lastVer?.version ?? 0) + 1;
+
+      const version = await tx.workflowVersion.create({
+        data: {
+          tenantId: tenant.id,
+          workflowId: def.id,
+          version: nextVersion,
+          graphJson: input.graph as unknown as Prisma.InputJsonValue,
+        },
+      });
+
+      await this.audit.record(tx, {
+        tenantId: tenant.id,
+        actorId,
+        action: 'WORKFLOW_VERSION_SAVED',
+        entityType: 'WorkflowDefinition',
+        entityId: def.id,
+        metadata: {
+          slug: def.slug,
+          version: nextVersion,
+          nodeCount: input.graph.nodes.length,
+          edgeCount: input.graph.edges.length,
+        },
+        requestId,
+      });
+
+      return {
+        id: def.id,
+        slug: def.slug,
+        name: def.name,
+        status: def.status,
+        version: version.version,
+        validation,
+      };
+    });
+  }
+
   simulateTemplate(slug: string, payload: Record<string, unknown>) {
     const template = STARTER_WORKFLOW_TEMPLATES.find((t) => t.slug === slug);
     if (!template) {

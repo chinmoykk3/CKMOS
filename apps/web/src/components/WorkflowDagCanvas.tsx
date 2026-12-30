@@ -1,40 +1,146 @@
 'use client';
 
-import React, { useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef } from 'react';
+import {
+  Background,
+  BackgroundVariant,
+  Controls,
+  Handle,
+  MarkerType,
+  MiniMap,
+  Position,
+  ReactFlow,
+  ReactFlowProvider,
+  useEdgesState,
+  useNodesState,
+  useReactFlow,
+  type Connection,
+  type Edge,
+  type Node,
+  type NodeProps,
+} from '@xyflow/react';
+import '@xyflow/react/dist/style.css';
 import type {
   WorkflowEdgeView,
   WorkflowNodeView,
   WorkflowSimulationView,
 } from '@/lib/api';
 
-interface WorkflowDagCanvasProps {
-  nodes: WorkflowNodeView[];
-  edges: WorkflowEdgeView[];
-  selectedNodeId: string | null;
-  onSelectNode: (id: string) => void;
-  simulation?: WorkflowSimulationView | null;
+export type NodePositionMap = Record<string, { x: number; y: number }>;
+
+interface CkmosNodeData extends Record<string, unknown> {
+  nodeType: WorkflowNodeView['type'];
+  label: string;
+  sublabel?: string;
+  simStatus?: string;
 }
 
-const NODE_W = 200;
-const NODE_H = 74;
-const COL_GAP = 40;
-const ROW_GAP = 64;
-const PAD_X = 32;
-const PAD_Y = 28;
+type CkmosFlowNode = Node<CkmosNodeData, 'ckmosNode'>;
 
-function computeLayout(nodes: WorkflowNodeView[], edges: WorkflowEdgeView[]) {
+function nodeBg(nodeType: WorkflowNodeView['type'], simStatus?: string): string {
+  if (simStatus === 'SKIPPED') return '#E5E2D9';
+  if (nodeType === 'condition' || nodeType === 'approval' || nodeType === 'delay') {
+    return '#F1DE56';
+  }
+  if (nodeType === 'action') return '#D0EBDD';
+  return '#FFFFFF';
+}
+
+function summarizeConfig(node: WorkflowNodeView): string | undefined {
+  const c = node.config || {};
+  if (typeof c.eventType === 'string') {
+    return c.cron ? `${c.eventType} (${String(c.cron)})` : c.eventType;
+  }
+  if (typeof c.actionType === 'string') return c.actionType;
+  if (typeof c.approverRole === 'string') return `approver: ${c.approverRole}`;
+  if (typeof c.field === 'string') {
+    return `${c.field} ${String(c.operator ?? '')} ${String(c.value ?? '')}`.trim();
+  }
+  if (c.delayHours !== undefined) return `wait ${String(c.delayHours)}h`;
+  return undefined;
+}
+
+function CkmosNodeCard({ data, selected }: NodeProps<CkmosFlowNode>) {
+  const bg = nodeBg(data.nodeType, data.simStatus);
+  const canHaveSource = data.nodeType !== 'end';
+  const canHaveTarget = data.nodeType !== 'trigger';
+
+  return (
+    <div
+      style={{
+        width: 216,
+        padding: '10px 14px',
+        borderRadius: 16,
+        border: selected ? '2px solid #171918' : '1px solid #171918',
+        background: bg,
+        color: '#171918',
+        opacity: data.simStatus === 'SKIPPED' ? 0.65 : 1,
+        boxShadow: selected ? '0 10px 24px rgb(23 25 24 / 0.16)' : '0 4px 12px rgb(23 25 24 / 0.06)',
+        fontFamily: 'var(--font-head)',
+      }}
+    >
+      {canHaveTarget && (
+        <Handle
+          type="target"
+          position={Position.Top}
+          style={{ width: 10, height: 10, background: '#171918', border: '2px solid #F7F7F3' }}
+        />
+      )}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+        <span className="ck-label" style={{ fontSize: '0.625rem' }}>
+          {data.nodeType}
+        </span>
+        {data.simStatus && (
+          <span className="ck-mono-id" style={{ fontSize: '0.58rem', fontWeight: 700 }}>
+            {data.simStatus === 'WAITING_FOR_APPROVAL' ? 'PAUSED' : data.simStatus}
+          </span>
+        )}
+      </div>
+      <div style={{ fontWeight: 600, fontSize: '0.86rem', marginTop: 3, lineHeight: 1.25 }}>
+        {data.label}
+      </div>
+      {data.sublabel && (
+        <div
+          className="ck-mono-id"
+          style={{
+            fontSize: '0.68rem',
+            opacity: 0.72,
+            marginTop: 4,
+            whiteSpace: 'nowrap',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+          }}
+        >
+          {data.sublabel}
+        </div>
+      )}
+      {canHaveSource && (
+        <Handle
+          type="source"
+          position={Position.Bottom}
+          style={{ width: 10, height: 10, background: '#168344', border: '2px solid #F7F7F3' }}
+        />
+      )}
+    </div>
+  );
+}
+
+const nodeTypes = { ckmosNode: CkmosNodeCard };
+
+function computeInitialPositions(
+  nodes: WorkflowNodeView[],
+  edges: WorkflowEdgeView[],
+): NodePositionMap {
   const inDegree = new Map<string, number>();
   const children = new Map<string, string[]>();
-  const nodeMap = new Map<string, WorkflowNodeView>();
+  const nodeIds = new Set(nodes.map((n) => n.id));
 
   for (const n of nodes) {
-    nodeMap.set(n.id, n);
     inDegree.set(n.id, 0);
     children.set(n.id, []);
   }
-
   for (const e of edges) {
-    if (!nodeMap.has(e.source) || !nodeMap.has(e.target)) continue;
+    if (!nodeIds.has(e.source) || !nodeIds.has(e.target)) continue;
     inDegree.set(e.target, (inDegree.get(e.target) ?? 0) + 1);
     children.get(e.source)?.push(e.target);
   }
@@ -47,65 +153,64 @@ function computeLayout(nodes: WorkflowNodeView[], edges: WorkflowEdgeView[]) {
       queue.push(n.id);
     }
   }
-
   let head = 0;
   while (head < queue.length) {
     const id = queue[head++];
     const nextLvl = (level.get(id) ?? 0) + 1;
     for (const child of children.get(id) ?? []) {
-      if ((level.get(child) ?? -1) < nextLvl) {
-        level.set(child, nextLvl);
-      }
+      if ((level.get(child) ?? -1) < nextLvl) level.set(child, nextLvl);
       inDegree.set(child, (inDegree.get(child) ?? 1) - 1);
-      if (inDegree.get(child) === 0) {
-        queue.push(child);
-      }
+      if (inDegree.get(child) === 0) queue.push(child);
     }
   }
 
   const layers = new Map<number, WorkflowNodeView[]>();
-  let maxLayer = 0;
   for (const n of nodes) {
     const l = level.get(n.id) ?? 0;
-    if (l > maxLayer) maxLayer = l;
     const list = layers.get(l) ?? [];
     list.push(n);
     layers.set(l, list);
   }
 
-  let maxCols = 1;
-  for (const list of layers.values()) {
-    if (list.length > maxCols) maxCols = list.length;
-  }
-
-  const width = Math.max(420, PAD_X * 2 + maxCols * NODE_W + (maxCols - 1) * COL_GAP);
-  const height = Math.max(260, PAD_Y * 2 + (maxLayer + 1) * NODE_H + maxLayer * ROW_GAP);
-
-  const positions = new Map<string, { x: number; y: number }>();
-  for (let l = 0; l <= maxLayer; l += 1) {
-    const list = layers.get(l) ?? [];
-    const rowWidth = list.length * NODE_W + Math.max(0, list.length - 1) * COL_GAP;
-    const startX = (width - rowWidth) / 2;
-    const y = PAD_Y + l * (NODE_H + ROW_GAP);
+  const out: NodePositionMap = {};
+  for (const [lvl, list] of layers.entries()) {
+    const rowWidth = list.length * 256;
+    const startX = Math.max(40, (640 - rowWidth) / 2);
     list.forEach((n, idx) => {
-      positions.set(n.id, { x: startX + idx * (NODE_W + COL_GAP), y });
+      out[n.id] = { x: startX + idx * 256, y: 36 + lvl * 138 };
     });
   }
-
-  return { width, height, positions };
+  return out;
 }
 
-export function WorkflowDagCanvas({
-  nodes,
-  edges,
+export interface WorkflowDagCanvasProps {
+  graphKey: string;
+  nodes: WorkflowNodeView[];
+  edges: WorkflowEdgeView[];
+  selectedNodeId: string | null;
+  selectedEdgeId: string | null;
+  simulation?: WorkflowSimulationView | null;
+  onSelectNode: (id: string | null) => void;
+  onSelectEdge: (id: string | null) => void;
+  onConnectEdge: (source: string, target: string) => void;
+  onDropNewNode: (type: WorkflowNodeView['type'], pos: { x: number; y: number }) => void;
+}
+
+function FlowCanvasInner({
+  graphKey,
+  nodes: modelNodes,
+  edges: modelEdges,
   selectedNodeId,
-  onSelectNode,
+  selectedEdgeId,
   simulation,
+  onSelectNode,
+  onSelectEdge,
+  onConnectEdge,
+  onDropNewNode,
 }: WorkflowDagCanvasProps) {
-  const { width, height, positions } = useMemo(
-    () => computeLayout(nodes, edges),
-    [nodes, edges],
-  );
+  const { screenToFlowPosition, fitView } = useReactFlow();
+  const positionsRef = useRef<NodePositionMap>({});
+  const lastGraphKeyRef = useRef<string>('');
 
   const simStatus = useMemo(() => {
     const map = new Map<string, string>();
@@ -115,160 +220,175 @@ export function WorkflowDagCanvas({
     return map;
   }, [simulation]);
 
+  const toFlowNodes = useCallback(
+    (sourceNodes: WorkflowNodeView[], posMap: NodePositionMap): CkmosFlowNode[] =>
+      sourceNodes.map((n) => ({
+        id: n.id,
+        type: 'ckmosNode',
+        position: posMap[n.id] ?? { x: 180, y: 120 },
+        selected: selectedNodeId === n.id,
+        data: {
+          nodeType: n.type,
+          label: n.label,
+          sublabel: summarizeConfig(n),
+          simStatus: simStatus.get(n.id),
+        },
+      })),
+    [selectedNodeId, simStatus],
+  );
+
+  const toFlowEdges = useCallback(
+    (sourceEdges: WorkflowEdgeView[]): Edge[] =>
+      sourceEdges.map((e) => {
+        const isTrue = e.conditionBranch === 'true';
+        const isSelected = selectedEdgeId === e.id;
+        return {
+          id: e.id,
+          source: e.source,
+          target: e.target,
+          label: e.conditionBranch,
+          selected: isSelected,
+          type: 'smoothstep',
+          animated: isTrue,
+          markerEnd: {
+            type: MarkerType.ArrowClosed,
+            color: isTrue ? '#168344' : '#171918',
+          },
+          style: {
+            stroke: isTrue ? '#168344' : '#171918',
+            strokeWidth: isSelected ? 3 : 1.75,
+          },
+          labelStyle: {
+            fontFamily: 'IBM Plex Mono, monospace',
+            fontSize: 10,
+            fontWeight: 600,
+            fill: '#171918',
+          },
+          labelBgStyle: {
+            fill: isTrue ? '#D0EBDD' : '#E5E2D9',
+            stroke: '#171918',
+          },
+          labelBgPadding: [6, 3],
+          labelBgBorderRadius: 9,
+        };
+      }),
+    [selectedEdgeId],
+  );
+
+  const [rfNodes, setRfNodes, onNodesChange] = useNodesState<CkmosFlowNode>([]);
+  const [rfEdges, setRfEdges, onEdgesChange] = useEdgesState<Edge>([]);
+
+  // Re-layout only when switching template/graphKey; otherwise preserve dragged positions.
+  useEffect(() => {
+    if (lastGraphKeyRef.current !== graphKey) {
+      positionsRef.current = computeInitialPositions(modelNodes, modelEdges);
+      lastGraphKeyRef.current = graphKey;
+      setRfNodes(toFlowNodes(modelNodes, positionsRef.current));
+      setRfEdges(toFlowEdges(modelEdges));
+      const t = setTimeout(() => void fitView({ padding: 0.2 }), 40);
+      return () => clearTimeout(t);
+    }
+
+    // Add default position for any newly dropped node missing from positionsRef
+    for (const n of modelNodes) {
+      if (!positionsRef.current[n.id]) {
+        positionsRef.current[n.id] = { x: 180, y: 120 + Object.keys(positionsRef.current).length * 40 };
+      }
+    }
+    setRfNodes(toFlowNodes(modelNodes, positionsRef.current));
+    setRfEdges(toFlowEdges(modelEdges));
+  }, [graphKey, modelNodes, modelEdges, toFlowNodes, toFlowEdges, setRfNodes, setRfEdges, fitView]);
+
+  const handleNodeDragStop = useCallback(
+    (_event: unknown, node: CkmosFlowNode) => {
+      positionsRef.current[node.id] = { x: node.position.x, y: node.position.y };
+    },
+    [],
+  );
+
+  const handleConnect = useCallback(
+    (connection: Connection) => {
+      if (!connection.source || !connection.target || connection.source === connection.target) return;
+      onConnectEdge(connection.source, connection.target);
+    },
+    [onConnectEdge],
+  );
+
+  const handleDragOver = useCallback((event: React.DragEvent) => {
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+  }, []);
+
+  const handleDrop = useCallback(
+    (event: React.DragEvent) => {
+      event.preventDefault();
+      const type = event.dataTransfer.getData('application/ckmos-node-type') as WorkflowNodeView['type'];
+      if (!type) return;
+      const pos = screenToFlowPosition({ x: event.clientX, y: event.clientY });
+      onDropNewNode(type, pos);
+      positionsRef.current['__pending__'] = pos;
+    },
+    [screenToFlowPosition, onDropNewNode],
+  );
+
+  // Sync any pending drop position to the newest node id
+  useEffect(() => {
+    const pending = positionsRef.current['__pending__'];
+    if (!pending || modelNodes.length === 0) return;
+    const newest = modelNodes[modelNodes.length - 1];
+    positionsRef.current[newest.id] = pending;
+    delete positionsRef.current['__pending__'];
+    setRfNodes(toFlowNodes(modelNodes, positionsRef.current));
+  }, [modelNodes, setRfNodes, toFlowNodes]);
+
   return (
     <section
       className="ck-studio-canvas"
-      aria-label="Workflow DAG canvas"
-      style={{ overflowX: 'auto', padding: 12, display: 'block' }}
+      aria-label="Interactive React Flow workflow editor"
+      style={{ padding: 0, height: 540, width: '100%', overflow: 'hidden', display: 'block' }}
+      onDragOver={handleDragOver}
+      onDrop={handleDrop}
     >
-      <div style={{ position: 'relative', width, height, margin: '0 auto' }}>
-        <svg
-          width={width}
-          height={height}
-          aria-hidden="true"
-          style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}
-        >
-          <defs>
-            <marker
-              id="ck-arrow"
-              markerWidth="8"
-              markerHeight="8"
-              refX="6"
-              refY="4"
-              orient="auto"
-            >
-              <path d="M0,1 L7,4 L0,7 Z" fill="#171918" />
-            </marker>
-            <marker
-              id="ck-arrow-green"
-              markerWidth="8"
-              markerHeight="8"
-              refX="6"
-              refY="4"
-              orient="auto"
-            >
-              <path d="M0,1 L7,4 L0,7 Z" fill="#168344" />
-            </marker>
-          </defs>
-          {edges.map((e) => {
-            const from = positions.get(e.source);
-            const to = positions.get(e.target);
-            if (!from || !to) return null;
-
-            const x1 = from.x + NODE_W / 2;
-            const y1 = from.y + NODE_H;
-            const x2 = to.x + NODE_W / 2;
-            const y2 = to.y;
-            const midY = (y1 + y2) / 2;
-            const highlighted = selectedNodeId === e.source || selectedNodeId === e.target;
-            const isTrue = e.conditionBranch === 'true';
-            const stroke = isTrue ? '#168344' : '#171918';
-
-            return (
-              <g key={e.id}>
-                <path
-                  d={`M ${x1} ${y1} C ${x1} ${midY}, ${x2} ${midY}, ${x2} ${y2 - 2}`}
-                  fill="none"
-                  stroke={stroke}
-                  strokeWidth={highlighted ? 2.5 : 1.5}
-                  strokeOpacity={selectedNodeId && !highlighted ? 0.3 : 1}
-                  markerEnd={isTrue ? 'url(#ck-arrow-green)' : 'url(#ck-arrow)'}
-                />
-                {e.conditionBranch && (
-                  <g>
-                    <rect
-                      x={(x1 + x2) / 2 - 22}
-                      y={midY - 9}
-                      width={44}
-                      height={18}
-                      rx={9}
-                      fill={isTrue ? '#D0EBDD' : '#E5E2D9'}
-                      stroke="#171918"
-                      strokeWidth={1}
-                    />
-                    <text
-                      x={(x1 + x2) / 2}
-                      y={midY + 3}
-                      textAnchor="middle"
-                      fontSize="10"
-                      fontFamily="IBM Plex Mono, monospace"
-                      fontWeight="600"
-                      fill="#171918"
-                    >
-                      {e.conditionBranch}
-                    </text>
-                  </g>
-                )}
-              </g>
-            );
-          })}
-        </svg>
-
-        {nodes.map((node) => {
-          const pos = positions.get(node.id);
-          if (!pos) return null;
-          const isSelected = selectedNodeId === node.id;
-          const status = simStatus.get(node.id);
-          const bg =
-            status === 'SKIPPED'
-              ? 'var(--grey)'
-              : node.type === 'condition' || node.type === 'approval' || node.type === 'delay'
-                ? 'var(--yellow)'
-                : node.type === 'action'
-                  ? 'var(--mint)'
-                  : 'var(--white)';
-
-          return (
-            <button
-              key={node.id}
-              type="button"
-              onClick={() => onSelectNode(node.id)}
-              style={{
-                position: 'absolute',
-                left: pos.x,
-                top: pos.y,
-                width: NODE_W,
-                height: NODE_H,
-                padding: '10px 14px',
-                borderRadius: 16,
-                border: isSelected ? '2px solid var(--ink)' : '1px solid var(--ink)',
-                background: bg,
-                color: 'var(--ink)',
-                textAlign: 'left',
-                cursor: 'pointer',
-                opacity: status === 'SKIPPED' ? 0.6 : 1,
-                boxShadow: isSelected ? '0 8px 20px rgb(23 25 24 / 0.14)' : 'none',
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'center',
-                gap: 3,
-              }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                <span className="ck-label" style={{ fontSize: '0.625rem' }}>{node.type}</span>
-                {status && (
-                  <span className="ck-mono-id" style={{ fontSize: '0.6rem', fontWeight: 600 }}>
-                    {status === 'WAITING_FOR_APPROVAL' ? 'PAUSED' : status}
-                  </span>
-                )}
-              </div>
-              <div
-                style={{
-                  fontWeight: 600,
-                  fontSize: '0.84rem',
-                  lineHeight: 1.2,
-                  overflow: 'hidden',
-                  display: '-webkit-box',
-                  WebkitLineClamp: 2,
-                  WebkitBoxOrient: 'vertical',
-                }}
-              >
-                {node.label}
-              </div>
-            </button>
-          );
-        })}
-      </div>
+      <ReactFlow
+        nodes={rfNodes}
+        edges={rfEdges}
+        nodeTypes={nodeTypes}
+        onNodesChange={onNodesChange}
+        onEdgesChange={onEdgesChange}
+        onNodeDragStop={handleNodeDragStop}
+        onConnect={handleConnect}
+        onNodeClick={(_e, node) => {
+          onSelectEdge(null);
+          onSelectNode(node.id);
+        }}
+        onEdgeClick={(_e, edge) => {
+          onSelectNode(null);
+          onSelectEdge(edge.id);
+        }}
+        onPaneClick={() => {
+          onSelectNode(null);
+          onSelectEdge(null);
+        }}
+        fitView
+        deleteKeyCode={null}
+      >
+        <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="rgba(23, 25, 24, 0.16)" />
+        <Controls showInteractive={false} />
+        <MiniMap
+          pannable
+          zoomable
+          nodeColor={(n) => nodeBg((n.data as CkmosNodeData).nodeType, (n.data as CkmosNodeData).simStatus)}
+          maskColor="rgba(247, 247, 243, 0.72)"
+        />
+      </ReactFlow>
     </section>
+  );
+}
+
+export function WorkflowDagCanvas(props: WorkflowDagCanvasProps) {
+  return (
+    <ReactFlowProvider>
+      <FlowCanvasInner {...props} />
+    </ReactFlowProvider>
   );
 }

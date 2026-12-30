@@ -4,7 +4,12 @@ import type { Request } from 'express';
 import { CurrentActor, RequirePermissions } from '../auth/auth.decorators';
 import type { AuthActor } from '../auth/rbac.policy';
 import { resolveAccessTier } from '../auth/scope-filter';
-import { ValidateWorkflowGraphDto, SimulateWorkflowDto, DecideApprovalDto } from './dto/workflow.dto';
+import {
+  DecideApprovalDto,
+  SaveWorkflowDefinitionDto,
+  SimulateWorkflowDto,
+  ValidateWorkflowGraphDto,
+} from './dto/workflow.dto';
 import { OutboxRouterService } from './outbox-router.service';
 import { WorkflowSchedulerService } from './workflow-scheduler.service';
 import { WorkflowsService } from './workflows.service';
@@ -52,6 +57,18 @@ export class WorkflowsController {
   ) {
     this.assertWorkflowAdmin(actor);
     return this.workflows.listDefinitions(tenant);
+  }
+
+  @Post('definitions')
+  @ApiQuery({ name: 'tenant', required: false })
+  saveDefinition(
+    @Body() dto: SaveWorkflowDefinitionDto,
+    @CurrentActor() actor: AuthActor | undefined,
+    @Req() req: Request & { requestId?: string },
+    @Query('tenant') tenant?: string,
+  ) {
+    this.assertWorkflowAdmin(actor);
+    return this.workflows.saveCustomDefinition(dto, actor?.userId, req.requestId, tenant);
   }
 
   @Post('templates/:slug/activate')

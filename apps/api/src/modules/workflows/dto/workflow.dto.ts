@@ -35,3 +35,29 @@ export class DecideApprovalDto {
   @IsString()
   comment?: string;
 }
+
+export class SaveWorkflowDefinitionDto {
+  @ApiProperty({ example: 'attendance-warning' })
+  @IsString()
+  @MinLength(2)
+  slug!: string;
+
+  @ApiProperty({ example: 'Custom Attendance Alert' })
+  @IsString()
+  @MinLength(2)
+  name!: string;
+
+  @ApiPropertyOptional({ example: 'Notifies students and advisors when attendance drops below threshold.' })
+  @IsOptional()
+  @IsString()
+  description?: string;
+
+  @ApiProperty({ type: 'object', additionalProperties: true })
+  @IsObject()
+  @Allow()
+  graph!: {
+    name: string;
+    nodes: WorkflowNode[];
+    edges: WorkflowEdge[];
+  };
+}
