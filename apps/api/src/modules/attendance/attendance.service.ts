@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -12,6 +13,13 @@ import type {
 import { buildCursorPage, parseCursorPagination } from '../../common/pagination';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import type { AuthActor } from '../auth/rbac.policy';
+import {
+  canAccessCourseOffering,
+  getActorDepartmentIds,
+  resolveAccessTier,
+} from '../auth/scope-filter';
+import { FacultyAssignmentService } from '../staff/faculty-assignment.service';
 import { TenantService } from '../tenancy/tenant.service';
 import { computeAttendancePercent } from './attendance.calc';
 import {
@@ -25,6 +33,7 @@ export class AttendanceService {
     private readonly prisma: PrismaService,
     private readonly tenants: TenantService,
     private readonly audit: AuditService,
+    private readonly assignments: FacultyAssignmentService,
   ) {}
 
   /**
@@ -34,10 +43,16 @@ export class AttendanceService {
    */
   async submitBatch(
     dto: SubmitBatchAttendanceDto,
+    actor?: AuthActor,
     requestId?: string,
     tenantSlug?: string,
   ): Promise<AttendanceSessionSummaryDto> {
     const tenant = await this.tenants.resolveActiveTenant(tenantSlug);
+    const tier = resolveAccessTier(actor);
+    const assignedIds =
+      tier === 'faculty'
+        ? await this.assignments.getAssignedOfferingIdsForStaff(tenant.id, actor?.staffId)
+        : new Set<string>();
     const sessionDate = new Date(`${dto.sessionDate.slice(0, 10)}T00:00:00.000Z`);
     const uniqueStudentIds = Array.from(new Set(dto.records.map((r) => r.studentId)));
 
@@ -51,12 +66,29 @@ export class AttendanceService {
     return this.prisma.withTenant(tenant.id, async (tx) => {
       const offering = await tx.courseOffering.findFirst({
         where: { id: dto.courseOfferingId, tenantId: tenant.id },
-        select: { id: true },
+        select: { id: true, course: { select: { programme: { select: { departmentId: true } } } } },
       });
       if (!offering) {
         throw new NotFoundException({
           code: 'COURSE_OFFERING_NOT_FOUND',
           message: 'Course offering was not found in this institution.',
+        });
+      }
+
+      if (
+        !canAccessCourseOffering({
+          actor,
+          offeringId: offering.id,
+          offeringDepartmentId: offering.course.programme.departmentId,
+          assignedOfferingIds: assignedIds,
+        })
+      ) {
+        throw new ForbiddenException({
+          code: 'SUBJECT_NOT_ASSIGNED',
+          message:
+            tier === 'hod'
+              ? 'HODs can only manage attendance for subjects within their own department.'
+              : 'You can only submit attendance for subjects assigned to you.',
         });
       }
 
@@ -187,13 +219,34 @@ export class AttendanceService {
 
   async listSessions(
     query: ListAttendanceSessionsQueryDto,
+    actor?: AuthActor,
   ): Promise<PaginatedResponse<AttendanceSessionSummaryDto>> {
     const tenant = await this.tenants.resolveActiveTenant(query.tenant);
     const { limit, cursor } = parseCursorPagination(query.limit, query.cursor);
+    const tier = resolveAccessTier(actor);
+    const deptIds = getActorDepartmentIds(actor);
+    const assignedIds =
+      tier === 'faculty'
+        ? await this.assignments.getAssignedOfferingIdsForStaff(tenant.id, actor?.staffId)
+        : new Set<string>();
+
+    if (tier === 'faculty' && assignedIds.size === 0) {
+      return {
+        data: [],
+        pagination: { nextCursor: null, hasMore: false, limit },
+      };
+    }
 
     return this.prisma.withTenant(tenant.id, async (tx) => {
       const sessions = await tx.attendanceSession.findMany({
-        where: { tenantId: tenant.id },
+        where: {
+          tenantId: tenant.id,
+          ...(tier === 'hod'
+            ? { courseOffering: { course: { programme: { departmentId: { in: deptIds } } } } }
+            : tier === 'faculty'
+              ? { courseOfferingId: { in: Array.from(assignedIds) } }
+              : {}),
+        },
         orderBy: [{ sessionDate: 'desc' }, { id: 'desc' }],
         take: limit + 1,
         ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),

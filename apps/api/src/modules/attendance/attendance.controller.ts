@@ -5,7 +5,8 @@ import type {
   AttendanceSessionSummaryDto,
   PaginatedResponse,
 } from '@ckmos/shared-types';
-import { RequirePermissions } from '../auth/auth.decorators';
+import { CurrentActor, RequirePermissions } from '../auth/auth.decorators';
+import type { AuthActor } from '../auth/rbac.policy';
 import { AttendanceService } from './attendance.service';
 import {
   ListAttendanceSessionsQueryDto,
@@ -23,17 +24,19 @@ export class AttendanceController {
   @ApiQuery({ name: 'tenant', required: false, description: 'Dev-only tenant slug override' })
   submitBatch(
     @Body() dto: SubmitBatchAttendanceDto,
+    @CurrentActor() actor: AuthActor | undefined,
     @Req() req: Request & { requestId?: string },
     @Query('tenant') tenant?: string,
   ): Promise<AttendanceSessionSummaryDto> {
-    return this.attendance.submitBatch(dto, req.requestId, tenant);
+    return this.attendance.submitBatch(dto, actor, req.requestId, tenant);
   }
 
   @Get('sessions')
   @RequirePermissions('attendance:read')
   listSessions(
     @Query() query: ListAttendanceSessionsQueryDto,
+    @CurrentActor() actor: AuthActor | undefined,
   ): Promise<PaginatedResponse<AttendanceSessionSummaryDto>> {
-    return this.attendance.listSessions(query);
+    return this.attendance.listSessions(query, actor);
   }
 }

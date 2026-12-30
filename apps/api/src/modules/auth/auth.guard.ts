@@ -104,6 +104,7 @@ export class AuthGuard implements CanActivate {
           roles: verified.claims.roles,
           scopes: verified.claims.scopes,
           studentId: verified.claims.studentId,
+          staffId: verified.claims.staffId,
         };
         if (required.length > 0 && !hasAllPermissions(actor, required)) {
           throw new ForbiddenException({

@@ -37,6 +37,7 @@ import { AssistantController } from './modules/assistant/assistant.controller';
 import { DocumentsController } from './modules/documents/documents.controller';
 import { StaffController } from './modules/staff/staff.controller';
 import { StaffService } from './modules/staff/staff.service';
+import { FacultyAssignmentService } from './modules/staff/faculty-assignment.service';
 import { ReportsController } from './modules/reports/reports.controller';
 import { OutboxQueueService } from './modules/queue/outbox-queue.service';
 import { QueueController } from './modules/queue/queue.controller';
@@ -94,6 +95,7 @@ import { AdmissionsController } from './modules/admissions/admissions.controller
     NotificationsService,
     NotificationDispatcherService,
     StaffService,
+    FacultyAssignmentService,
     OutboxQueueService,
   ],
 })

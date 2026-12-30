@@ -8,7 +8,10 @@ import type {
 import { buildCursorPage, parseCursorPagination } from '../../common/pagination';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import type { AuthActor } from '../auth/rbac.policy';
+import { getActorDepartmentIds, resolveAccessTier } from '../auth/scope-filter';
 import { TenantService } from '../tenancy/tenant.service';
+import { FacultyAssignmentService } from './faculty-assignment.service';
 import {
   CreateLeaveRequestDto,
   CreateStaffDto,
@@ -21,19 +24,35 @@ export class StaffService {
     private readonly prisma: PrismaService,
     private readonly tenants: TenantService,
     private readonly audit: AuditService,
+    private readonly assignments: FacultyAssignmentService,
   ) {}
 
-  async list(query: ListStaffQueryDto): Promise<PaginatedResponse<StaffProfileDto>> {
+  async list(
+    query: ListStaffQueryDto,
+    actor?: AuthActor,
+  ): Promise<PaginatedResponse<StaffProfileDto>> {
     const tenant = await this.tenants.resolveActiveTenant(query.tenant);
     const { limit, cursor } = parseCursorPagination(query.limit, query.cursor);
     const search = query.search?.trim();
     const deptCode = query.department?.trim().toUpperCase();
+    const tier = resolveAccessTier(actor);
+    const deptIds = getActorDepartmentIds(actor);
+
+    if (tier === 'faculty' && !actor?.staffId) {
+      return { data: [], pagination: { nextCursor: null, hasMore: false, limit } };
+    }
 
     return this.prisma.withTenant(tenant.id, async (tx) => {
       const rows = await tx.staffProfile.findMany({
         where: {
           tenantId: tenant.id,
-          ...(deptCode ? { department: { code: deptCode } } : {}),
+          ...(tier === 'hod'
+            ? { departmentId: { in: deptIds } }
+            : tier === 'faculty'
+              ? { id: actor?.staffId }
+              : deptCode
+                ? { department: { code: deptCode } }
+                : {}),
           ...(search
             ? {
                 OR: [
@@ -126,11 +145,32 @@ export class StaffService {
     });
   }
 
-  async listTimetable(tenantSlug?: string): Promise<TimetableSlotDto[]> {
+  async listTimetable(
+    actor?: AuthActor,
+    tenantSlug?: string,
+  ): Promise<TimetableSlotDto[]> {
     const tenant = await this.tenants.resolveActiveTenant(tenantSlug);
+    const tier = resolveAccessTier(actor);
+    const deptIds = getActorDepartmentIds(actor);
+    const assignedIds =
+      tier === 'faculty'
+        ? await this.assignments.getAssignedOfferingIdsForStaff(tenant.id, actor?.staffId)
+        : new Set<string>();
+
+    if (tier === 'faculty' && assignedIds.size === 0) {
+      return [];
+    }
+
     return this.prisma.withTenant(tenant.id, async (tx) => {
       const rows = await tx.timetableSlot.findMany({
-        where: { tenantId: tenant.id },
+        where: {
+          tenantId: tenant.id,
+          ...(tier === 'hod'
+            ? { courseOffering: { course: { programme: { departmentId: { in: deptIds } } } } }
+            : tier === 'faculty'
+              ? { courseOfferingId: { in: Array.from(assignedIds) } }
+              : {}),
+        },
         include: {
           courseOffering: {
             include: {
@@ -158,11 +198,28 @@ export class StaffService {
     });
   }
 
-  async listLeaveRequests(tenantSlug?: string): Promise<LeaveRequestDto[]> {
+  async listLeaveRequests(
+    actor?: AuthActor,
+    tenantSlug?: string,
+  ): Promise<LeaveRequestDto[]> {
     const tenant = await this.tenants.resolveActiveTenant(tenantSlug);
+    const tier = resolveAccessTier(actor);
+    const deptIds = getActorDepartmentIds(actor);
+
+    if (tier === 'faculty' && !actor?.staffId) {
+      return [];
+    }
+
     return this.prisma.withTenant(tenant.id, async (tx) => {
       const rows = await tx.leaveRequest.findMany({
-        where: { tenantId: tenant.id },
+        where: {
+          tenantId: tenant.id,
+          ...(tier === 'hod'
+            ? { staff: { departmentId: { in: deptIds } } }
+            : tier === 'faculty'
+              ? { staffId: actor?.staffId }
+              : {}),
+        },
         include: {
           staff: {
             include: { department: { select: { code: true } } },

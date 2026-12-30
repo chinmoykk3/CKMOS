@@ -365,10 +365,13 @@ export class AuthController {
       this.verifyStoredPassword(dbUser?.passwordHash, dto.password);
 
       const membership = dbUser?.memberships[0];
+      const isDesignationHod = /\bhod\b|head of department/i.test(staff.designation || '');
       const roles =
         membership && membership.userRoles.length > 0
           ? membership.userRoles.map((ur) => ur.role.code as RoleTemplate)
-          : (['FACULTY'] as RoleTemplate[]);
+          : isDesignationHod
+            ? (['HOD', 'FACULTY'] as RoleTemplate[])
+            : (['FACULTY'] as RoleTemplate[]);
       const scopes =
         membership && membership.scopeGrants.length > 0
           ? membership.scopeGrants.map((g) => ({
@@ -399,10 +402,12 @@ export class AuthController {
         redirectTo: '/faculty',
         user: {
           id: dbUser?.id || staff.id,
+          staffId: staff.id,
           email: staff.email,
           displayName: staff.fullName,
           roles,
           departmentCode: staff.department?.code ?? null,
+          isHod: roles.includes('HOD'),
         },
         tenantSlug: tenant.slug,
       };

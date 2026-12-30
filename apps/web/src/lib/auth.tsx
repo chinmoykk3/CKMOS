@@ -10,8 +10,10 @@ export interface SessionUser {
   displayName: string;
   roles: string[];
   studentId?: string;
+  staffId?: string;
   registrationNumber?: string;
   departmentCode?: string | null;
+  isHod?: boolean;
 }
 
 export interface CkmosSession {

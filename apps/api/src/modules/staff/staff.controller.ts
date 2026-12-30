@@ -1,31 +1,66 @@
-import { Body, Controller, Get, Post, Query, Req } from '@nestjs/common';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Delete,
+  ForbiddenException,
+  Get,
+  NotFoundException,
+  Param,
+  Post,
+  Query,
+  Req,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiQuery, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
+import { IsString } from 'class-validator';
 import type {
   LeaveRequestDto,
   PaginatedResponse,
   StaffProfileDto,
   TimetableSlotDto,
 } from '@ckmos/shared-types';
+import { PrismaService } from '../../prisma/prisma.service';
+import { AuditService } from '../audit/audit.service';
 import { CurrentActor, RequirePermissions } from '../auth/auth.decorators';
 import type { AuthActor } from '../auth/rbac.policy';
+import { getActorDepartmentIds, resolveAccessTier } from '../auth/scope-filter';
+import { TenantService } from '../tenancy/tenant.service';
 import {
   CreateLeaveRequestDto,
   CreateStaffDto,
   ListStaffQueryDto,
 } from './dto/staff.dto';
+import { FacultyAssignmentService } from './faculty-assignment.service';
 import { StaffService } from './staff.service';
+
+class CreateAssignmentDto {
+  @IsString()
+  staffId!: string;
+
+  @IsString()
+  courseOfferingId!: string;
+}
 
 @ApiTags('staff')
 @ApiBearerAuth()
 @Controller('staff')
 export class StaffController {
-  constructor(private readonly staff: StaffService) {}
+  constructor(
+    private readonly staff: StaffService,
+    private readonly assignments: FacultyAssignmentService,
+    private readonly prisma: PrismaService,
+    private readonly tenants: TenantService,
+    private readonly audit: AuditService,
+  ) {}
 
   @Get()
   @RequirePermissions('overview:read')
-  list(@Query() query: ListStaffQueryDto): Promise<PaginatedResponse<StaffProfileDto>> {
-    return this.staff.list(query);
+  list(
+    @Query() query: ListStaffQueryDto,
+    @CurrentActor() actor: AuthActor | undefined,
+  ): Promise<PaginatedResponse<StaffProfileDto>> {
+    return this.staff.list(query, actor);
   }
 
   @Post()
@@ -43,15 +78,21 @@ export class StaffController {
   @Get('timetable')
   @RequirePermissions('overview:read')
   @ApiQuery({ name: 'tenant', required: false })
-  listTimetable(@Query('tenant') tenant?: string): Promise<TimetableSlotDto[]> {
-    return this.staff.listTimetable(tenant);
+  listTimetable(
+    @CurrentActor() actor: AuthActor | undefined,
+    @Query('tenant') tenant?: string,
+  ): Promise<TimetableSlotDto[]> {
+    return this.staff.listTimetable(actor, tenant);
   }
 
   @Get('leave-requests')
   @RequirePermissions('overview:read')
   @ApiQuery({ name: 'tenant', required: false })
-  listLeaveRequests(@Query('tenant') tenant?: string): Promise<LeaveRequestDto[]> {
-    return this.staff.listLeaveRequests(tenant);
+  listLeaveRequests(
+    @CurrentActor() actor: AuthActor | undefined,
+    @Query('tenant') tenant?: string,
+  ): Promise<LeaveRequestDto[]> {
+    return this.staff.listLeaveRequests(actor, tenant);
   }
 
   @Post('leave-requests')
@@ -64,5 +105,158 @@ export class StaffController {
     @Query('tenant') tenant?: string,
   ): Promise<LeaveRequestDto> {
     return this.staff.createLeaveRequest(dto, actor?.userId, req.requestId, tenant);
+  }
+
+  @Get('assignments')
+  @RequirePermissions('overview:read')
+  @ApiQuery({ name: 'tenant', required: false })
+  async listAssignments(
+    @CurrentActor() actor: AuthActor | undefined,
+    @Query('tenant') tenantSlug?: string,
+  ) {
+    const tenant = await this.tenants.resolveActiveTenant(tenantSlug);
+    return this.assignments.listAssignments(tenant.id, actor);
+  }
+
+  @Post('assignments')
+  @RequirePermissions('attendance:write')
+  @ApiQuery({ name: 'tenant', required: false })
+  async createAssignment(
+    @Body() dto: CreateAssignmentDto,
+    @CurrentActor() actor: AuthActor | undefined,
+    @Req() req: Request & { requestId?: string },
+    @Query('tenant') tenantSlug?: string,
+  ) {
+    const tier = resolveAccessTier(actor);
+    if (tier !== 'admin' && tier !== 'hod') {
+      throw new ForbiddenException({
+        code: 'ASSIGNMENT_RESTRICTED',
+        message: 'Only administrators and HODs can assign subjects to faculty.',
+      });
+    }
+
+    const tenant = await this.tenants.resolveActiveTenant(tenantSlug);
+    const deptIds = getActorDepartmentIds(actor);
+
+    return this.prisma.withTenant(tenant.id, async (tx) => {
+      const [member, offering] = await Promise.all([
+        tx.staffProfile.findFirst({
+          where: { id: dto.staffId, tenantId: tenant.id },
+          select: { id: true, departmentId: true, fullName: true },
+        }),
+        tx.courseOffering.findFirst({
+          where: { id: dto.courseOfferingId, tenantId: tenant.id },
+          select: { id: true, course: { select: { code: true, programme: { select: { departmentId: true } } } } },
+        }),
+      ]);
+
+      if (!member) {
+        throw new NotFoundException({ code: 'STAFF_NOT_FOUND', message: 'Faculty member not found.' });
+      }
+      if (!offering) {
+        throw new NotFoundException({ code: 'COURSE_OFFERING_NOT_FOUND', message: 'Course offering not found.' });
+      }
+
+      if (
+        tier === 'hod' &&
+        (!deptIds.includes(member.departmentId) || !deptIds.includes(offering.course.programme.departmentId))
+      ) {
+        throw new ForbiddenException({
+          code: 'DEPARTMENT_SCOPE_MISMATCH',
+          message: 'HODs can only assign subjects and faculty within their own department.',
+        });
+      }
+
+      const existing = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT "id" FROM "FacultyAssignment"
+        WHERE "tenantId" = ${tenant.id}
+          AND "staffId" = ${member.id}
+          AND "courseOfferingId" = ${offering.id}
+        LIMIT 1
+      `;
+      if (existing.length > 0) {
+        throw new BadRequestException({
+          code: 'DUPLICATE_ASSIGNMENT',
+          message: 'This subject is already assigned to that faculty member.',
+        });
+      }
+
+      const inserted = await tx.$queryRaw<Array<{ id: string }>>`
+        INSERT INTO "FacultyAssignment"
+          ("tenantId", "staffId", "courseOfferingId", "assignedById")
+        VALUES
+          (${tenant.id}, ${member.id}, ${offering.id}, ${actor?.userId ?? null})
+        RETURNING "id"
+      `;
+
+      await this.audit.record(tx, {
+        tenantId: tenant.id,
+        actorId: actor?.userId,
+        action: 'FACULTY_SUBJECT_ASSIGNED',
+        entityType: 'FacultyAssignment',
+        entityId: inserted[0].id,
+        metadata: { staffId: member.id, staffName: member.fullName, courseCode: offering.course.code },
+        requestId: req.requestId,
+      });
+
+      return { id: inserted[0].id, staffId: member.id, courseOfferingId: offering.id };
+    });
+  }
+
+  @Delete('assignments/:id')
+  @RequirePermissions('attendance:write')
+  @ApiQuery({ name: 'tenant', required: false })
+  async removeAssignment(
+    @Param('id') id: string,
+    @CurrentActor() actor: AuthActor | undefined,
+    @Req() req: Request & { requestId?: string },
+    @Query('tenant') tenantSlug?: string,
+  ) {
+    const tier = resolveAccessTier(actor);
+    if (tier !== 'admin' && tier !== 'hod') {
+      throw new ForbiddenException({
+        code: 'ASSIGNMENT_RESTRICTED',
+        message: 'Only administrators and HODs can remove faculty subject assignments.',
+      });
+    }
+
+    const tenant = await this.tenants.resolveActiveTenant(tenantSlug);
+    const deptIds = getActorDepartmentIds(actor);
+
+    const removed = await this.prisma.withTenant(tenant.id, async (tx) => {
+      const existing = await tx.$queryRaw<
+        Array<{ id: string; staffId: string; departmentId: string }>
+      >`
+        SELECT fa."id", fa."staffId", sp."departmentId"
+        FROM "FacultyAssignment" fa
+        JOIN "StaffProfile" sp ON sp."id" = fa."staffId"
+        WHERE fa."id" = ${id} AND fa."tenantId" = ${tenant.id}
+        LIMIT 1
+      `;
+      if (!existing[0]) {
+        throw new NotFoundException({ code: 'ASSIGNMENT_NOT_FOUND', message: 'Assignment not found.' });
+      }
+      if (tier === 'hod' && !deptIds.includes(existing[0].departmentId)) {
+        throw new ForbiddenException({
+          code: 'DEPARTMENT_SCOPE_MISMATCH',
+          message: 'HODs can only remove assignments within their own department.',
+        });
+      }
+
+      await tx.$executeRaw`
+        DELETE FROM "FacultyAssignment" WHERE "id" = ${id} AND "tenantId" = ${tenant.id}
+      `;
+      await this.audit.record(tx, {
+        tenantId: tenant.id,
+        actorId: actor?.userId,
+        action: 'FACULTY_SUBJECT_UNASSIGNED',
+        entityType: 'FacultyAssignment',
+        entityId: id,
+        requestId: req.requestId,
+      });
+      return true;
+    });
+
+    return { ok: removed, id };
   }
 }

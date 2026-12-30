@@ -1086,6 +1086,71 @@ export async function createReconciliationApi(payload: {
   }
 }
 
+export interface FacultyAssignmentView {
+  id: string;
+  staffId: string;
+  staffName: string;
+  employeeCode: string;
+  departmentCode: string;
+  courseOfferingId: string;
+  courseCode: string;
+  courseTitle: string;
+  sectionCode: string;
+  createdAt: string;
+}
+
+export async function fetchFacultyAssignments(): Promise<
+  { ok: true; data: FacultyAssignmentView[] } | { ok: false; error: string }
+> {
+  try {
+    const res = await apiFetch(`${API_BASE}/staff/assignments`, { cache: 'no-store' });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true, data: (await res.json()) as FacultyAssignmentView[] };
+  } catch {
+    return { ok: false, error: 'Could not load faculty subject assignments.' };
+  }
+}
+
+export async function createFacultyAssignmentApi(payload: {
+  staffId: string;
+  courseOfferingId: string;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/staff/assignments`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'Network error while assigning subject.' };
+  }
+}
+
+export async function removeFacultyAssignmentApi(
+  id: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/staff/assignments/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'Network error while removing assignment.' };
+  }
+}
+
 export interface OcrComparisonFieldView {
   field_name: string;
   extracted_value: string;

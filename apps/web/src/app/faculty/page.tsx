@@ -12,6 +12,7 @@ import type {
 } from '@ckmos/shared-types';
 import { AppShell } from '@/components/AppShell';
 import { Button } from '@/components/Button';
+import { FacultyAssignmentsCard } from '@/components/FacultyAssignmentsCard';
 import { StatCard } from '@/components/StatCard';
 import {
   createLeaveRequestApi,
@@ -37,6 +38,10 @@ const DAY_LABELS: Record<number, string> = {
 export default function FacultyPage() {
   const { session } = useAuth();
   const isAdmin = session?.portal === 'admin';
+  const isHod =
+    !isAdmin &&
+    Boolean(session?.user.isHod || session?.user.roles?.includes('HOD'));
+  const canManageAssignments = isAdmin || isHod;
   const [staff, setStaff] = useState<StaffProfileDto[]>([]);
   const [departments, setDepartments] = useState<DepartmentDto[]>([]);
   const [offerings, setOfferings] = useState<CourseOfferingDto[]>([]);
@@ -163,7 +168,13 @@ export default function FacultyPage() {
       <div className="ck-bento-wrap">
         <div className="ck-hero-header">
           <div className="ck-hero-meta">
-            <span className="ck-label">Faculty Workspace · Teaching &amp; Advising</span>
+            <span className="ck-label">
+              {isAdmin
+                ? 'Faculty Directory · All Departments'
+                : isHod
+                  ? `HOD Workspace · ${session?.user.departmentCode || 'Department'} Faculty`
+                  : 'Faculty Workspace · My Assigned Subjects'}
+            </span>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <Link href="/attendance" className="ck-btn ck-btn-primary">
                 Submit attendance
@@ -174,7 +185,11 @@ export default function FacultyPage() {
             </div>
           </div>
           <h1 className="ck-headline" style={{ margin: 0 }}>
-            Your teaching day at a glance.
+            {isHod
+              ? `${session?.user.departmentCode || 'Department'} faculty at a glance.`
+              : isAdmin
+                ? 'Faculty & teaching load.'
+                : 'Your assigned subjects.'}
           </h1>
         </div>
 
@@ -182,14 +197,20 @@ export default function FacultyPage() {
           <StatCard
             className="col-4"
             variant="dark"
-            label="Active Faculty"
+            label={isAdmin ? 'Active Faculty' : isHod ? 'Department Faculty' : 'My Profile'}
             value={loading ? '—' : String(staff.length)}
-            context="Teachers and advisors across departments."
+            context={
+              isAdmin
+                ? 'Teachers and advisors across departments.'
+                : isHod
+                  ? `All faculty in ${session?.user.departmentCode || 'your'} department.`
+                  : 'Scoped to your assigned subjects and attendance.'
+            }
           />
           <StatCard
             className="col-4"
             variant="mint"
-            label="Course Offerings"
+            label={isAdmin ? 'Course Offerings' : isHod ? 'Dept Subjects' : 'Assigned Subjects'}
             value={loading ? '—' : String(offerings.length)}
             context="Active sections ready for batch attendance."
           />
@@ -209,9 +230,11 @@ export default function FacultyPage() {
           <Link href="/examinations" className="ck-btn ck-btn-secondary">
             Manage marks &amp; results
           </Link>
-          <Link href="/notifications" className="ck-btn ck-btn-secondary">
-            Publish class notice
-          </Link>
+          {isAdmin && (
+            <Link href="/notifications" className="ck-btn ck-btn-secondary">
+              Publish class notice
+            </Link>
+          )}
           <Link href="/students" className="ck-btn ck-btn-secondary">
             Advisee watchlist
           </Link>
@@ -221,6 +244,13 @@ export default function FacultyPage() {
             </Button>
           )}
         </div>
+
+        <FacultyAssignmentsCard
+          canManage={canManageAssignments}
+          staff={staff}
+          offerings={offerings}
+          onChanged={() => void loadAll()}
+        />
 
         {feedback && (
           <div className="ck-notice" style={{ background: 'var(--mint)' }} role="status">

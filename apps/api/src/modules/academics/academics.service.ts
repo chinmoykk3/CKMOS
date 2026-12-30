@@ -5,6 +5,9 @@ import type {
   ProgrammeDto,
 } from '@ckmos/shared-types';
 import { PrismaService } from '../../prisma/prisma.service';
+import type { AuthActor } from '../auth/rbac.policy';
+import { getActorDepartmentIds, resolveAccessTier } from '../auth/scope-filter';
+import { FacultyAssignmentService } from '../staff/faculty-assignment.service';
 import { TenantService } from '../tenancy/tenant.service';
 
 @Injectable()
@@ -12,6 +15,7 @@ export class AcademicsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly tenants: TenantService,
+    private readonly assignments: FacultyAssignmentService,
   ) {}
 
   async listDepartments(tenantSlug?: string): Promise<DepartmentDto[]> {
@@ -43,11 +47,32 @@ export class AcademicsService {
     });
   }
 
-  async listCourseOfferings(tenantSlug?: string): Promise<CourseOfferingDto[]> {
+  async listCourseOfferings(
+    actor?: AuthActor,
+    tenantSlug?: string,
+  ): Promise<CourseOfferingDto[]> {
     const tenant = await this.tenants.resolveActiveTenant(tenantSlug);
+    const tier = resolveAccessTier(actor);
+    const deptIds = getActorDepartmentIds(actor);
+    const assignedIds =
+      tier === 'faculty'
+        ? await this.assignments.getAssignedOfferingIdsForStaff(tenant.id, actor?.staffId)
+        : new Set<string>();
+
+    if (tier === 'faculty' && assignedIds.size === 0) {
+      return [];
+    }
+
     return this.prisma.withTenant(tenant.id, async (tx) => {
       const rows = await tx.courseOffering.findMany({
-        where: { tenantId: tenant.id },
+        where: {
+          tenantId: tenant.id,
+          ...(tier === 'hod'
+            ? { course: { programme: { departmentId: { in: deptIds } } } }
+            : tier === 'faculty'
+              ? { id: { in: Array.from(assignedIds) } }
+              : {}),
+        },
         include: {
           course: { select: { code: true, title: true } },
           term: { select: { code: true } },

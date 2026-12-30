@@ -5,7 +5,8 @@ import type {
   DepartmentDto,
   ProgrammeDto,
 } from '@ckmos/shared-types';
-import { RequirePermissions } from '../auth/auth.decorators';
+import { CurrentActor, RequirePermissions } from '../auth/auth.decorators';
+import type { AuthActor } from '../auth/rbac.policy';
 import { AcademicsService } from './academics.service';
 
 @ApiTags('academics')
@@ -29,7 +30,10 @@ export class AcademicsController {
 
   @Get('course-offerings')
   @ApiQuery({ name: 'tenant', required: false })
-  listCourseOfferings(@Query('tenant') tenant?: string): Promise<CourseOfferingDto[]> {
-    return this.academics.listCourseOfferings(tenant);
+  listCourseOfferings(
+    @CurrentActor() actor: AuthActor | undefined,
+    @Query('tenant') tenant?: string,
+  ): Promise<CourseOfferingDto[]> {
+    return this.academics.listCourseOfferings(actor, tenant);
   }
 }

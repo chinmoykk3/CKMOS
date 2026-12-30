@@ -83,7 +83,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }
 
   const portal = session.portal;
-  const badge = PORTAL_BADGE[portal];
+  const isHod = portal === 'faculty' && Boolean(session.user.isHod || session.user.roles?.includes('HOD'));
+  const badge = isHod
+    ? { label: `HOD${session.user.departmentCode ? ` · ${session.user.departmentCode}` : ''}`, bg: 'var(--ink)', ink: 'var(--mint)' }
+    : PORTAL_BADGE[portal];
   const visibleItems = NAV_ITEMS.filter((item) => item.portals.includes(portal));
   const allowed = canAccessRoute(portal, pathname);
 

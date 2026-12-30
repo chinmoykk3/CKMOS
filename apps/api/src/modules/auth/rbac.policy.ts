@@ -33,6 +33,7 @@ export interface AuthActor {
   roles: RoleTemplate[];
   scopes: ActorScope[];
   studentId?: string;
+  staffId?: string;
 }
 
 export interface ResourceContext {
