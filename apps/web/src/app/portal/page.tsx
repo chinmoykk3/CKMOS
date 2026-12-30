@@ -15,8 +15,10 @@ import {
   fetchInvoices,
   fetchNotifications,
   fetchStudentById,
+  fetchStudentResults,
   fetchStudents,
   fetchTimetable,
+  type PublishedStudentResultView,
 } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 
@@ -34,6 +36,7 @@ export default function StudentPortalPage() {
   const [students, setStudents] = useState<StudentSummaryDto[]>([]);
   const [selectedId, setSelectedId] = useState('');
   const [invoices, setInvoices] = useState<FeeInvoiceDto[]>([]);
+  const [results, setResults] = useState<PublishedStudentResultView[]>([]);
   const [timetable, setTimetable] = useState<TimetableSlotDto[]>([]);
   const [notices, setNotices] = useState<NotificationDto[]>([]);
   const [loading, setLoading] = useState(true);
@@ -78,10 +81,15 @@ export default function StudentPortalPage() {
   useEffect(() => {
     if (!selectedId) return;
     let active = true;
-    void fetchInvoices({ studentId: selectedId, limit: 20 }).then((res) => {
+    void Promise.all([
+      fetchInvoices({ studentId: selectedId, limit: 20 }),
+      fetchStudentResults(selectedId),
+    ]).then(([invRes, resRes]) => {
       if (!active) return;
-      if (res.ok) setInvoices(res.data.data);
+      if (invRes.ok) setInvoices(invRes.data.data);
       else setInvoices([]);
+      if (resRes.ok) setResults(resRes.data);
+      else setResults([]);
     });
     return () => {
       active = false;
@@ -254,6 +262,48 @@ export default function StudentPortalPage() {
                     ))}
                   </div>
                 )}
+              </section>
+
+              <section className="ck-card ck-card-compact col-12">
+                <div className="ck-label">My Published Results</div>
+                <div className="ck-table-wrap">
+                  <table className="ck-table">
+                    <thead>
+                      <tr>
+                        <th>Course</th>
+                        <th>Exam</th>
+                        <th>Date</th>
+                        <th className="num">Marks</th>
+                        <th>Grade</th>
+                        <th className="num">GP</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {results.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} style={{ padding: 20 }}>
+                            No published exam results yet. Only officially released results appear here.
+                          </td>
+                        </tr>
+                      ) : (
+                        results.map((r) => (
+                          <tr key={r.examId}>
+                            <td className="ck-mono-id">{r.courseCode} · {r.courseTitle}</td>
+                            <td style={{ fontWeight: 600 }}>{r.title}</td>
+                            <td className="ck-mono-id">{r.examDate}</td>
+                            <td className="num">{r.marksObtained} / {r.maxMarks}</td>
+                            <td>
+                              <span className={r.letterGrade === 'F' ? 'ck-badge ck-badge-yellow' : 'ck-badge ck-badge-mint'}>
+                                {r.letterGrade}
+                              </span>
+                            </td>
+                            <td className="num">{r.gradePoint.toFixed(1)}</td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               </section>
 
               <section className="ck-card ck-card-compact col-12">

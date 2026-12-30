@@ -104,7 +104,7 @@ export class StaffController {
     @Req() req: Request & { requestId?: string },
     @Query('tenant') tenant?: string,
   ): Promise<LeaveRequestDto> {
-    return this.staff.createLeaveRequest(dto, actor?.userId, req.requestId, tenant);
+    return this.staff.createLeaveRequest(dto, actor, req.requestId, tenant);
   }
 
   @Get('assignments')

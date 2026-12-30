@@ -13,11 +13,26 @@ import { ExaminationsService } from './examinations.service';
 export class ExaminationsController {
   constructor(private readonly examinations: ExaminationsService) {}
 
+  @Get('my-results')
+  @RequirePermissions('exam:read')
+  @ApiQuery({ name: 'studentId', required: false })
+  @ApiQuery({ name: 'tenant', required: false })
+  getMyResults(
+    @CurrentActor() actor: AuthActor | undefined,
+    @Query('studentId') studentId?: string,
+    @Query('tenant') tenant?: string,
+  ) {
+    return this.examinations.getPublishedStudentResults(actor, studentId, tenant);
+  }
+
   @Get('exams')
   @RequirePermissions('exam:read')
   @ApiQuery({ name: 'tenant', required: false })
-  listExams(@Query('tenant') tenant?: string): Promise<ExamDto[]> {
-    return this.examinations.listExams(tenant);
+  listExams(
+    @CurrentActor() actor: AuthActor | undefined,
+    @Query('tenant') tenant?: string,
+  ): Promise<ExamDto[]> {
+    return this.examinations.listExams(actor, tenant);
   }
 
   @Post('exams')
@@ -25,10 +40,11 @@ export class ExaminationsController {
   @ApiQuery({ name: 'tenant', required: false })
   createExam(
     @Body() dto: CreateExamDto,
+    @CurrentActor() actor: AuthActor | undefined,
     @Req() req: Request & { requestId?: string },
     @Query('tenant') tenant?: string,
   ): Promise<ExamDto> {
-    return this.examinations.createExam(dto, req.requestId, tenant);
+    return this.examinations.createExam(dto, actor, req.requestId, tenant);
   }
 
   @Post('exams/:id/marks')
@@ -41,7 +57,7 @@ export class ExaminationsController {
     @Req() req: Request & { requestId?: string },
     @Query('tenant') tenant?: string,
   ) {
-    return this.examinations.submitMarks(examId, dto, actor?.userId, req.requestId, tenant);
+    return this.examinations.submitMarks(examId, dto, actor, req.requestId, tenant);
   }
 
   @Post('results/:id/approve')

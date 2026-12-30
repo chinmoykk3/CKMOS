@@ -15,10 +15,13 @@ import {
   fetchStudents,
   submitBatchAttendanceApi,
 } from '@/lib/api';
+import { useAuth } from '@/lib/auth';
 
 const STATUS_OPTIONS: AttendanceStatus[] = ['PRESENT', 'ABSENT', 'LATE', 'EXCUSED'];
 
 export default function AttendancePage() {
+  const { session } = useAuth();
+  const isAdmin = session?.portal === 'admin';
   const [sessions, setSessions] = useState<AttendanceSessionSummaryDto[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState(false);
@@ -172,16 +175,14 @@ export default function AttendancePage() {
                   </option>
                 ))}
               </select>
+            ) : !loading ? (
+              <span className="ck-badge ck-badge-yellow">
+                {isAdmin
+                  ? 'No course offerings available'
+                  : 'No subjects assigned yet — ask your HOD or Admin'}
+              </span>
             ) : (
-              <input
-                type="text"
-                className="ck-input"
-                aria-label="Course offering UUID"
-                placeholder="Course offering UUID"
-                value={courseOfferingId}
-                onChange={(e) => setCourseOfferingId(e.target.value)}
-                style={{ minWidth: 260 }}
-              />
+              <div className="ck-skeleton" style={{ height: 38, width: 260, borderRadius: 10 }} />
             )}
             <input
               type="date"

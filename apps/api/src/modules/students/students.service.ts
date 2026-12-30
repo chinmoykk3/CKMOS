@@ -12,6 +12,8 @@ import type {
 import { buildCursorPage, parseCursorPagination } from '../../common/pagination';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import type { AuthActor } from '../auth/rbac.policy';
+import { getActorDepartmentIds, resolveAccessTier } from '../auth/scope-filter';
 import { TenantService } from '../tenancy/tenant.service';
 import {
   IMPORT_CHUNK_SIZE,
@@ -32,17 +34,26 @@ export class StudentsService {
     private readonly audit: AuditService,
   ) {}
 
-  async list(query: ListStudentsQueryDto): Promise<PaginatedResponse<StudentSummaryDto>> {
+  async list(
+    query: ListStudentsQueryDto,
+    actor?: AuthActor,
+  ): Promise<PaginatedResponse<StudentSummaryDto>> {
     const tenant = await this.tenants.resolveActiveTenant(query.tenant);
     const { limit, cursor } = parseCursorPagination(query.limit, query.cursor);
     const search = query.search?.trim();
     const deptCode = query.department?.trim().toUpperCase();
+    const tier = resolveAccessTier(actor);
+    const deptIds = getActorDepartmentIds(actor);
 
     return this.prisma.withTenant(tenant.id, async (tx) => {
       const rows = await tx.student.findMany({
         where: {
           tenantId: tenant.id,
-          ...(deptCode ? { department: { code: deptCode } } : {}),
+          ...(tier === 'hod' || (tier === 'faculty' && deptIds.length > 0)
+            ? { departmentId: { in: deptIds } }
+            : deptCode
+              ? { department: { code: deptCode } }
+              : {}),
           ...(search
             ? {
                 OR: [

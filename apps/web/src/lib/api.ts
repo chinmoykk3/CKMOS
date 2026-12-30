@@ -1134,6 +1134,36 @@ export async function createFacultyAssignmentApi(payload: {
   }
 }
 
+export interface PublishedStudentResultView {
+  examId: string;
+  title: string;
+  examDate: string;
+  courseCode: string;
+  courseTitle: string;
+  maxMarks: number;
+  marksObtained: number;
+  letterGrade: string;
+  gradePoint: number;
+  publishedAt: string | null;
+}
+
+export async function fetchStudentResults(
+  studentId?: string,
+): Promise<{ ok: true; data: PublishedStudentResultView[] } | { ok: false; error: string }> {
+  try {
+    const url = new URL(`${API_BASE}/examinations/my-results`);
+    if (studentId) url.searchParams.set('studentId', studentId);
+    const res = await apiFetch(url.toString(), { cache: 'no-store' });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true, data: (await res.json()) as PublishedStudentResultView[] };
+  } catch {
+    return { ok: false, error: 'Could not load published exam results.' };
+  }
+}
+
 export async function removeFacultyAssignmentApi(
   id: string,
 ): Promise<{ ok: true } | { ok: false; error: string }> {

@@ -33,7 +33,7 @@ export class StudentsController {
         message: 'Students cannot browse the full student directory. Use your personal portal.',
       });
     }
-    return this.students.list(query);
+    return this.students.list(query, actor);
   }
 
   @Get(':id')

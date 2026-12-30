@@ -292,18 +292,24 @@ export default function StudentsPage() {
             onChange={(e) => setSearch(e.target.value)}
             style={{ minWidth: 240 }}
           />
-          <select
-            className="ck-select"
-            aria-label="Filter by department"
-            value={department}
-            onChange={(e) => setDepartment(e.target.value)}
-          >
-            {DEPARTMENTS.map((code) => (
-              <option key={code || 'ALL'} value={code}>
-                {code ? `Department: ${code}` : 'All departments'}
-              </option>
-            ))}
-          </select>
+          {isAdmin ? (
+            <select
+              className="ck-select"
+              aria-label="Filter by department"
+              value={department}
+              onChange={(e) => setDepartment(e.target.value)}
+            >
+              {DEPARTMENTS.map((code) => (
+                <option key={code || 'ALL'} value={code}>
+                  {code ? `Department: ${code}` : 'All departments'}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <span className="ck-badge ck-badge-mint">
+              Scoped to {session?.user.departmentCode || 'your department'}
+            </span>
+          )}
           <Button variant="secondary" onClick={() => void loadPage({ reset: true })}>
             Refresh
           </Button>

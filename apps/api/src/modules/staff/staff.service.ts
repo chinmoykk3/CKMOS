@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type {
   LeaveRequestDto,
   PaginatedResponse,
@@ -246,10 +246,21 @@ export class StaffService {
 
   async createLeaveRequest(
     dto: CreateLeaveRequestDto,
-    actorId?: string,
+    actor?: AuthActor,
     requestId?: string,
     tenantSlug?: string,
   ): Promise<LeaveRequestDto> {
+    const actorId = actor?.userId;
+    const tier = resolveAccessTier(actor);
+    const deptIds = getActorDepartmentIds(actor);
+
+    if (tier === 'faculty' && actor?.staffId && dto.staffId !== actor.staffId) {
+      throw new ForbiddenException({
+        code: 'LEAVE_SELF_ONLY',
+        message: 'Faculty members can only submit leave requests for their own profile.',
+      });
+    }
+
     const start = new Date(`${dto.startDate.slice(0, 10)}T00:00:00.000Z`);
     const end = new Date(`${dto.endDate.slice(0, 10)}T00:00:00.000Z`);
     if (end < start) {
@@ -269,6 +280,12 @@ export class StaffService {
         throw new NotFoundException({
           code: 'STAFF_NOT_FOUND',
           message: 'Faculty member was not found in this institution.',
+        });
+      }
+      if (tier === 'hod' && !deptIds.includes(member.departmentId)) {
+        throw new ForbiddenException({
+          code: 'DEPARTMENT_SCOPE_MISMATCH',
+          message: 'HODs can only submit leave requests for faculty in their own department.',
         });
       }
 
