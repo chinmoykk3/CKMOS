@@ -14,14 +14,19 @@ CKMOS uses **one shared core codebase** (never forked per college). Each custome
    ```bash
    docker compose -f infra/docker/compose.prod.yml --env-file .env.prod up -d --build
    ```
-5. Run schema migrations and apply the RLS + `pgvector` supplement:
+5. Run schema migrations and apply all RLS + `pgvector` + module SQL supplements:
    ```bash
    docker compose -f infra/docker/compose.prod.yml --env-file .env.prod exec api \
      pnpm --filter @ckmos/api exec prisma db push
-   # Apply apps/api/prisma/sql/001_rls_and_pgvector.sql against PostgreSQL
+   # Apply in order against PostgreSQL:
+   #   apps/api/prisma/sql/001_rls_and_pgvector.sql
+   #   apps/api/prisma/sql/002_knowledge_rag.sql
+   #   apps/api/prisma/sql/003_admissions.sql
+   #   apps/api/prisma/sql/004_finance_lifecycle.sql
    ```
-6. Verify health:
+6. Verify health & observability:
    - `GET https://api.university.edu/api/v1/health` → `{"status":"ok","database":"connected"}`
+   - `GET https://api.university.edu/api/v1/metrics` (authenticated `audit:read`) returns Prometheus metrics
    - Confirm `ai-service` is **not** reachable from the public internet.
    - Confirm `AUTH_MODE=oidc` rejects unauthenticated requests (`401`).
 

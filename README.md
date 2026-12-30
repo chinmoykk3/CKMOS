@@ -94,26 +94,27 @@ ckmos/
 
 ## Development status
 
-**Current status: live Phase 1–4 foundation (working locally against PostgreSQL + 1,000 seeded students & 24 faculty).**
+**Current status: live Phase 1–4 foundation verified end-to-end against Docker Compose (`postgres` + `pgvector`, `redis`, `minio`, `keycloak`) with 1,000 seeded students & 24 faculty.**
 
 ### Implemented & verified
 
-- **Backend (`apps/api`, NestJS modular monolith):** REST `/api/v1`, Swagger `/api/docs`, RS256 OIDC JWT verifier + global `AuthGuard` + RBAC/scope policy, security headers + fixed-window rate limiter, `tenantId` + PostgreSQL RLS (`001_rls_and_pgvector.sql`), bounded cursor pagination, transactional `OutboxEvent` + append-only `AuditEvent`.
-- **Core ERP modules:** `students` (+ dry-run CSV bulk import up to 5,000 rows), `staff` (+ weekly timetable + HOD-routed leave requests), `academics` (departments, programmes, offerings), `attendance` (batch submit + rollups + 365-day heatmap query), `examinations` (grading bands + approval-gated result publish), `finance` (integer-paise `BigInt` bulk invoicing + balanced double-entry ledger + idempotent payment verify), `notifications` (in-app notices & unread counts).
-- **Automation & integrations:** `@ckmos/workflow-schema` (strict DAG validator + **all 6 starter templates**), safe DAG simulator, `OutboxRouterService`, `ApprovalRequest` inbox, AES-256-GCM **HMAC-SHA256 signed outgoing webhooks** + SSRF guard + dispatcher (for optional standalone n8n).
-- **AI & OCR (`apps/ai-service`, FastAPI):** private internal gateway (`X-CKMOS-Internal-Key`), pre-LLM permission-filtered retrieval (`filter_chunks_for_actor`), human-in-the-loop OCR review (`auto_rejected: false`).
-- **Web (`apps/web`, Next.js 15, Editorial Tech Wrapped UI):** `/`, `/faculty`, `/portal`, `/students`, `/students/[id]`, `/attendance`, `/examinations`, `/finance`, `/workflows`, `/approvals`, `/notifications`, `/assistant`, `/documents`, `/webhooks`, `/audit`, `/login` (self-hosted `@fontsource` fonts + role-filtered nav preview).
-- **Desktop (`apps/desktop`, Tauri v2):** online-first least-privilege shell ([ADR-006](docs/adr/006-desktop-online-first.md)).
-- **Docs, CI & Containers:** `docs/adr/001..008`, [docs/deployment.md](docs/deployment.md), `.github/workflows/ci.yml`, production Dockerfiles, `infra/docker/compose.prod.yml`, `.env.prod.example`.
-- **Automated tests:** 42 unit tests passing (`33` API + `3` design-tokens + `4` workflow-schema + `2` Python AI policy).
+- **Backend (`apps/api`, NestJS modular monolith):** REST `/api/v1`, Swagger `/api/docs`, Prometheus `/api/v1/metrics` (+ `/metrics/json`), `X-Request-Id` propagation to FastAPI, RS256 OIDC JWT verifier + separate HMAC-signed dev portal sessions (`admin` / `faculty` / `student`) + password hashing helper + global `AuthGuard` + RBAC/scope policy, security headers + fixed-window rate limiter, `tenantId` + PostgreSQL RLS (`001_rls_and_pgvector.sql` through `004_finance_lifecycle.sql`), bounded cursor pagination, transactional `OutboxEvent` + append-only `AuditEvent`.
+- **Core ERP modules:** `students` (+ dry-run CSV bulk import up to 5,000 rows + self-only student guard), `admissions` (intake, missing-doc checklist, strict state machine, `admission.submitted` event), `staff` (+ weekly timetable + HOD-routed leave requests), `academics` (departments, programmes, offerings), `attendance` (batch submit + rollups + 365-day heatmap query), `examinations` (grading bands + approval-gated result publish), `finance` (integer-paise `BigInt` bulk invoicing + balanced double-entry ledger + idempotent payment verify + concessions + approval-gated refunds + reconciliation batches), `notifications` (in-app notices & unread counts), `reports` (authenticated, formula-injection-sanitized CSV exports logged to `AuditEvent`).
+- **Automation & queues:** `@ckmos/workflow-schema` (strict DAG validator + **all 6 starter templates**), safe DAG simulator, **BullMQ + Redis workers** (`ckmos-workflow-router` & `ckmos-webhook-dispatch` with deterministic job IDs & exponential backoff), `OutboxRouterService`, `ApprovalRequest` inbox, AES-256-GCM **HMAC-SHA256 signed outgoing webhooks** + SSRF guard (for optional standalone n8n).
+- **AI, RAG & OCR (`apps/ai-service`, FastAPI):** private internal gateway (`X-CKMOS-Internal-Key`), `pgvector` knowledge ingestion (`KnowledgeSource` / `KnowledgeChunk`, `vector(64)` local offline embeddings) with **pre-LLM role filtering**, human-in-the-loop OCR review (`auto_rejected: false`), S3 SigV4 presigned document URLs.
+- **Web (`apps/web`, Next.js 15 standalone, Editorial Tech Wrapped UI):** 23 routes including dedicated `/login`, `/login/admin`, `/login/faculty`, `/login/student`, `/auth/callback` (OIDC PKCE `S256`), `/`, `/faculty`, `/portal`, `/students`, `/students/[id]`, `/admissions`, `/attendance`, `/examinations`, `/finance` (incl. concessions/refunds/reconciliation panel), `/reports`, `/workflows`, `/approvals`, `/notifications`, `/assistant` (incl. admin `pgvector` KB panel), `/documents`, `/webhooks`, `/audit` — self-hosted `@fontsource` fonts + strict role-locked nav & route guards.
+- **Desktop & Mobile Shells:** `apps/desktop` (Tauri v2 online-first, [ADR-006](docs/adr/006-desktop-online-first.md)), `apps/mobile` (Expo/React Native starter).
+- **Docs, CI & Verified Containers:** `docs/adr/001..008`, [docs/deployment.md](docs/deployment.md), `.github/workflows/ci.yml`, `infra/docker/compose.prod.yml` (validated), `.env.prod.example`, production Dockerfiles built cleanly (`api` `622MB`, `web` standalone `354MB`, `ai-service` `234MB`).
+- **Automated tests & checks:** **65 unit tests passing** (`55` API + `3` design-tokens + `4` workflow-schema + `3` Python AI policy), live RLS verification (`pnpm test:rls` PASS), live burst load benchmark (`pnpm test:load` — all 4 scenarios within p95 budgets).
 
-### Still planned
+### Still planned / production hardening
 
-- `apps/mobile` (Expo / React Native)
-- Full Web PKCE Keycloak login & session refresh flow
-- S3/MinIO document upload + malware scan + real OCR & LLM provider adapters
-- Real BullMQ/Redis workers, cron scheduler, React Flow drag-and-drop workflow editor
-- External payment/email/SMS adapters, async PDF receipts/grade cards, OpenTelemetry dashboards
+- Complete live Keycloak realm user provisioning & E2E PKCE browser test (switching `AUTH_MODE=oidc`)
+- Real MinIO/S3 file upload UI + malware scanning + OCR extraction engine
+- React Flow drag-and-drop workflow canvas & cron scheduler
+- External payment gateway / email / SMS adapters & async PDF receipts/grade cards
+- Non-superuser app DB role with `FORCE ROW LEVEL SECURITY`
+- Swap local 64-dim RAG embedding adapter for managed embedding provider if desired
 
 ## Getting started (local development)
 
@@ -139,7 +140,11 @@ docker compose -f infra/docker/compose.dev.yml up -d postgres redis
 # 4. Push schema, apply RLS + pgvector, and seed 1,000 students + 24 faculty
 pnpm db:generate
 pnpm db:push
-# Apply apps/api/prisma/sql/001_rls_and_pgvector.sql to PostgreSQL
+# Apply SQL supplements (RLS + pgvector + RAG + Admissions + Finance Lifecycle) to PostgreSQL
+# apps/api/prisma/sql/001_rls_and_pgvector.sql
+# apps/api/prisma/sql/002_knowledge_rag.sql
+# apps/api/prisma/sql/003_admissions.sql
+# apps/api/prisma/sql/004_finance_lifecycle.sql
 pnpm db:seed
 
 # 5. Start Web (:3000) and API (:4000/api/v1, Swagger /api/docs)
