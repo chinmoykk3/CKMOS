@@ -17,6 +17,22 @@ Apply these scripts **in numeric order** after `prisma db push` (or Prisma schem
 | `011_id_cards_and_sequences.sql` | Creates `IdSequence` (atomic sequential ID allotment) and `IdCard` (digital/printable ID cards) with `FORCE ROW LEVEL SECURITY`. |
 | `012_placements.sql` | Creates `PlacementDrive` and `PlacementApplication` (`BIGINT` paise annual CTC/offers) with `FORCE ROW LEVEL SECURITY`. |
 
+## Apply all supplements in order
+
+**Windows (PowerShell):**
+```powershell
+pnpm db:sql
+# Preview without executing:
+powershell -ExecutionPolicy Bypass -File infra/scripts/apply-sql.ps1 -DryRun
+```
+
+**Linux / macOS / CI:**
+```bash
+bash infra/scripts/apply-sql.sh
+# Or against a managed PostgreSQL DATABASE_URL:
+DATABASE_URL="postgresql://..." bash infra/scripts/apply-sql.sh
+```
+
 ## Verification
 
 ```bash

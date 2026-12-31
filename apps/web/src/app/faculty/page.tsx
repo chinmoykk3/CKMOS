@@ -17,6 +17,8 @@ import { StatCard } from '@/components/StatCard';
 import {
   createLeaveRequestApi,
   createStaffApi,
+  createTimetableSlotApi,
+  deleteTimetableSlotApi,
   fetchCourseOfferings,
   fetchDepartments,
   fetchExams,
@@ -71,6 +73,15 @@ export default function FacultyPage() {
   const [designation, setDesignation] = useState('Assistant Professor');
   const [saving, setSaving] = useState(false);
 
+  // Timetable scheduler state (Admin / HOD)
+  const [ttOfferingId, setTtOfferingId] = useState('');
+  const [ttDay, setTtDay] = useState('1');
+  const [ttStart, setTtStart] = useState('09:00');
+  const [ttEnd, setTtEnd] = useState('10:00');
+  const [ttRoom, setTtRoom] = useState('B-201');
+  const [ttFacultyName, setTtFacultyName] = useState('');
+  const [savingSlot, setSavingSlot] = useState(false);
+
   const loadAll = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -86,6 +97,7 @@ export default function FacultyPage() {
     if (staffRes.ok) {
       setStaff(staffRes.data.data);
       setLeaveStaffId((prev) => prev || staffRes.data.data[0]?.id || '');
+      setTtFacultyName((prev) => prev || staffRes.data.data[0]?.fullName || '');
     } else {
       setError(staffRes.error);
       setStaff([]);
@@ -94,7 +106,10 @@ export default function FacultyPage() {
       setDepartments(deptRes.data);
       setDepartmentId((prev) => prev || deptRes.data[0]?.id || '');
     }
-    if (offRes.ok) setOfferings(offRes.data);
+    if (offRes.ok) {
+      setOfferings(offRes.data);
+      setTtOfferingId((prev) => prev || offRes.data[0]?.id || '');
+    }
     if (examRes.ok) setExams(examRes.data);
     if (ttRes.ok) setTimetable(ttRes.data);
     if (leaveRes.ok) setLeaveRequests(leaveRes.data);
@@ -138,6 +153,43 @@ export default function FacultyPage() {
       setError(res.error);
     }
     setSaving(false);
+  }
+
+  async function handleAddTimetableSlot(e: React.FormEvent) {
+    e.preventDefault();
+    if (!ttOfferingId || !ttFacultyName.trim() || !ttRoom.trim()) return;
+    setSavingSlot(true);
+    setError(null);
+    setFeedback(null);
+    const res = await createTimetableSlotApi({
+      courseOfferingId: ttOfferingId,
+      dayOfWeek: Number(ttDay) || 1,
+      startTime: ttStart,
+      endTime: ttEnd,
+      room: ttRoom.trim(),
+      facultyName: ttFacultyName.trim(),
+    });
+    setSavingSlot(false);
+    if (res.ok) {
+      setFeedback(`Scheduled ${res.data.courseCode} on ${DAY_LABELS[res.data.dayOfWeek]} ${res.data.startTime}–${res.data.endTime} in ${res.data.room}.`);
+      await loadAll();
+    } else {
+      setError(res.error);
+    }
+  }
+
+  async function handleDeleteTimetableSlot(id: string) {
+    setSavingSlot(true);
+    setError(null);
+    setFeedback(null);
+    const res = await deleteTimetableSlotApi(id);
+    setSavingSlot(false);
+    if (res.ok) {
+      setFeedback('Timetable slot removed.');
+      await loadAll();
+    } else {
+      setError(res.error);
+    }
   }
 
   async function handleSubmitLeave(e: React.FormEvent) {
@@ -332,6 +384,55 @@ export default function FacultyPage() {
         )}
 
         <div className="ck-label" style={{ marginBottom: 8 }}>Weekly Teaching Timetable</div>
+        {canManageAssignments && (
+          <form
+            onSubmit={(e) => void handleAddTimetableSlot(e)}
+            className="ck-card ck-card-compact"
+            style={{ marginBottom: 12 }}
+          >
+            <div className="ck-label">Schedule Class Slot (Conflict-Checked)</div>
+            <div className="ck-filter-bar" style={{ marginBottom: 0 }}>
+              <select
+                className="ck-select"
+                aria-label="Course offering"
+                value={ttOfferingId}
+                onChange={(e) => setTtOfferingId(e.target.value)}
+              >
+                {offerings.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.courseCode} ({o.sectionCode})
+                  </option>
+                ))}
+              </select>
+              <select
+                className="ck-select"
+                aria-label="Day of week"
+                value={ttDay}
+                onChange={(e) => setTtDay(e.target.value)}
+              >
+                {[1, 2, 3, 4, 5, 6].map((d) => (
+                  <option key={d} value={d}>{DAY_LABELS[d]}</option>
+                ))}
+              </select>
+              <input type="time" className="ck-input ck-mono-id" value={ttStart} onChange={(e) => setTtStart(e.target.value)} required />
+              <input type="time" className="ck-input ck-mono-id" value={ttEnd} onChange={(e) => setTtEnd(e.target.value)} required />
+              <input type="text" className="ck-input ck-mono-id" placeholder="Room" value={ttRoom} onChange={(e) => setTtRoom(e.target.value)} required style={{ width: 92 }} />
+              <select
+                className="ck-select"
+                aria-label="Faculty name"
+                value={ttFacultyName}
+                onChange={(e) => setTtFacultyName(e.target.value)}
+              >
+                {staff.map((s) => (
+                  <option key={s.id} value={s.fullName}>{s.fullName}</option>
+                ))}
+              </select>
+              <Button type="submit" variant="primary" disabled={savingSlot || offerings.length === 0}>
+                {savingSlot ? 'Scheduling…' : 'Add slot'}
+              </Button>
+            </div>
+          </form>
+        )}
         <div className="ck-table-wrap" style={{ marginBottom: 22 }}>
           <table className="ck-table">
             <thead>
@@ -341,13 +442,14 @@ export default function FacultyPage() {
                 <th>Course</th>
                 <th>Room</th>
                 <th>Faculty</th>
+                {canManageAssignments && <th>Action</th>}
               </tr>
             </thead>
             <tbody>
               {timetable.length === 0 ? (
                 <tr>
-                  <td colSpan={5} style={{ padding: 20 }}>
-                    No timetable slots found yet. Run <span className="ck-mono-id">pnpm db:seed</span> to populate sample weekly slots.
+                  <td colSpan={canManageAssignments ? 6 : 5} style={{ padding: 20 }}>
+                    No timetable slots found yet. Schedule one above or run <span className="ck-mono-id">pnpm db:seed</span>.
                   </td>
                 </tr>
               ) : (
@@ -364,6 +466,13 @@ export default function FacultyPage() {
                     </td>
                     <td className="ck-mono-id">{slot.room}</td>
                     <td>{slot.facultyName}</td>
+                    {canManageAssignments && (
+                      <td>
+                        <Button variant="secondary" disabled={savingSlot} onClick={() => void handleDeleteTimetableSlot(slot.id)}>
+                          Remove
+                        </Button>
+                      </td>
+                    )}
                   </tr>
                 ))
               )}

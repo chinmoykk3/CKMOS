@@ -1565,6 +1565,47 @@ export async function fetchTimetable(): Promise<
   }
 }
 
+export async function createTimetableSlotApi(payload: {
+  courseOfferingId: string;
+  dayOfWeek: number;
+  startTime: string;
+  endTime: string;
+  room: string;
+  facultyName: string;
+}): Promise<{ ok: true; data: TimetableSlotDto } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/staff/timetable`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true, data: (await res.json()) as TimetableSlotDto };
+  } catch {
+    return { ok: false, error: 'Network error while scheduling timetable slot.' };
+  }
+}
+
+export async function deleteTimetableSlotApi(
+  id: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/staff/timetable/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'Network error while removing timetable slot.' };
+  }
+}
+
 export async function fetchLeaveRequests(): Promise<
   { ok: true; data: LeaveRequestDto[] } | { ok: false; error: string }
 > {
@@ -1994,6 +2035,93 @@ export interface HodAdminView {
   departmentName: string;
 }
 
+export interface DegreeAdminView {
+  id: string;
+  code: string;
+  name: string;
+  durationYrs: number;
+  departmentId: string;
+  departmentCode: string;
+  departmentName: string;
+  studentCount: number;
+  courseCount: number;
+}
+
+export async function fetchDegrees(): Promise<
+  { ok: true; data: DegreeAdminView[] } | { ok: false; error: string }
+> {
+  try {
+    const res = await apiFetch(`${API_BASE}/institution/degrees`, { cache: 'no-store' });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    const body = (await res.json()) as { data?: DegreeAdminView[] };
+    return { ok: true, data: body.data ?? [] };
+  } catch {
+    return { ok: false, error: 'Network error while loading degrees.' };
+  }
+}
+
+export async function deleteDegreeApi(
+  id: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/institution/degrees/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'Network error while deleting degree.' };
+  }
+}
+
+export interface CourseAdminView {
+  id: string;
+  code: string;
+  title: string;
+  credits: number;
+  semester: number;
+  programmeId: string;
+  programmeCode: string;
+  departmentCode: string;
+  offeringCount: number;
+}
+
+export async function fetchCourses(): Promise<
+  { ok: true; data: CourseAdminView[] } | { ok: false; error: string }
+> {
+  try {
+    const res = await apiFetch(`${API_BASE}/institution/courses`, { cache: 'no-store' });
+    if (!res.ok) return { ok: false, error: `API returned HTTP ${res.status}.` };
+    const body = (await res.json()) as { data?: CourseAdminView[] };
+    return { ok: true, data: body.data ?? [] };
+  } catch {
+    return { ok: false, error: 'Network error while loading courses.' };
+  }
+}
+
+export async function deleteCourseApi(
+  id: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/institution/courses/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'Network error while deleting course.' };
+  }
+}
+
 export interface IdCardView {
   id: string;
   cardNumber: string;
@@ -2051,12 +2179,50 @@ export async function postInstitutionJson(path: string, payload: Record<string, 
   }
 }
 
+export interface UnpublishedIdCardsSummary {
+  students: number;
+  faculty: number;
+  hods: number;
+  total: number;
+  departments: Array<{
+    code: string;
+    name: string;
+    students: number;
+    faculty: number;
+    hods: number;
+    total: number;
+  }>;
+}
+
+export interface BulkPublishIdCardsResult {
+  dryRun: boolean;
+  holderType: 'ALL' | 'STUDENT' | 'FACULTY' | 'HOD';
+  departmentCode: string;
+  publishedCount: number;
+  eligibleCount: number;
+  byRole: {
+    students: number;
+    faculty: number;
+    hods: number;
+  };
+  sampleHolders: Array<{
+    holderType: 'STUDENT' | 'FACULTY' | 'HOD' | 'ADMIN';
+    holderCode: string;
+    holderName: string;
+    departmentCode: string;
+    designationOrProgramme: string;
+  }>;
+  sampleCards: IdCardView[];
+  remainingUnpublished: number;
+}
+
 export async function fetchIdCards(params?: {
   holderType?: string;
   status?: string;
   q?: string;
 }): Promise<
-  { ok: true; institutionName: string; data: IdCardView[]; scope: string } | { ok: false; error: string }
+  | { ok: true; institutionName: string; data: IdCardView[]; totalCount: number; scope: string }
+  | { ok: false; error: string }
 > {
   try {
     const url = new URL(`${API_BASE}/id-cards`);
@@ -2071,16 +2237,59 @@ export async function fetchIdCards(params?: {
     const body = (await res.json()) as {
       institutionName?: string;
       data?: IdCardView[];
+      totalCount?: number;
       scope?: string;
     };
+    const data = body.data ?? [];
     return {
       ok: true,
       institutionName: body.institutionName ?? 'CKMOS University',
-      data: body.data ?? [],
+      data,
+      totalCount: body.totalCount ?? data.length,
       scope: body.scope ?? 'unknown',
     };
   } catch {
     return { ok: false, error: 'Network error while loading ID cards.' };
+  }
+}
+
+export async function fetchUnpublishedIdCardsSummary(
+  departmentCode?: string,
+): Promise<{ ok: true; data: UnpublishedIdCardsSummary } | { ok: false; error: string }> {
+  try {
+    const url = new URL(`${API_BASE}/id-cards/unpublished-summary`);
+    if (departmentCode && departmentCode !== 'ALL') {
+      url.searchParams.set('departmentCode', departmentCode);
+    }
+    const res = await apiFetch(url.toString(), { cache: 'no-store' });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true, data: (await res.json()) as UnpublishedIdCardsSummary };
+  } catch {
+    return { ok: false, error: 'Network error while loading unpublished ID card counts.' };
+  }
+}
+
+export async function bulkPublishIdCardsApi(payload: {
+  holderType: 'ALL' | 'STUDENT' | 'FACULTY' | 'HOD';
+  departmentCode?: string;
+  dryRun?: boolean;
+}): Promise<{ ok: true; data: BulkPublishIdCardsResult } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/id-cards/bulk-publish`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true, data: (await res.json()) as BulkPublishIdCardsResult };
+  } catch {
+    return { ok: false, error: 'Network error while bulk publishing ID cards.' };
   }
 }
 

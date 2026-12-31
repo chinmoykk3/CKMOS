@@ -12,7 +12,8 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiQuery, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
-import { IsIn, IsOptional, IsString, IsUUID } from 'class-validator';
+import { IsBoolean, IsIn, IsOptional, IsString, IsUUID } from 'class-validator';
+import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { CurrentActor, Public, RequirePermissions } from '../auth/auth.decorators';
@@ -20,7 +21,7 @@ import type { AuthActor } from '../auth/rbac.policy';
 import { resolveAccessTier } from '../auth/scope-filter';
 import { TenantService } from '../tenancy/tenant.service';
 import type { IdCardHolderType } from './id-generator';
-import { type IdCardRow, IdCardService, serializeIdCard } from './id-card.service';
+import { type IdCardRow, IdCardService, type IssueIdCardInput, serializeIdCard } from './id-card.service';
 
 class IssueIdCardDto {
   @IsIn(['STUDENT', 'FACULTY', 'HOD'])
@@ -28,6 +29,19 @@ class IssueIdCardDto {
 
   @IsUUID()
   holderId!: string;
+}
+
+class BulkPublishIdCardsDto {
+  @IsIn(['ALL', 'STUDENT', 'FACULTY', 'HOD'])
+  holderType!: 'ALL' | 'STUDENT' | 'FACULTY' | 'HOD';
+
+  @IsOptional()
+  @IsString()
+  departmentCode?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  dryRun?: boolean;
 }
 
 @ApiTags('id-cards')
@@ -48,6 +62,154 @@ export class IdCardsController {
         message: 'Issuing or revoking ID cards is restricted to administrators.',
       });
     }
+  }
+
+  private async collectUnpublishedHolders(
+    tx: Prisma.TransactionClient,
+    tenantId: string,
+    opts?: { departmentCode?: string; holderType?: 'ALL' | 'STUDENT' | 'FACULTY' | 'HOD' },
+  ): Promise<{
+    unpublished: IssueIdCardInput[];
+    counts: { students: number; faculty: number; hods: number; total: number };
+    departments: Array<{
+      code: string;
+      name: string;
+      students: number;
+      faculty: number;
+      hods: number;
+      total: number;
+    }>;
+  }> {
+    const deptFilter =
+      opts?.departmentCode?.trim() && opts.departmentCode.trim().toUpperCase() !== 'ALL'
+        ? opts.departmentCode.trim().toUpperCase()
+        : null;
+    const typeFilter = opts?.holderType ?? 'ALL';
+
+    const [depts, activeCards, students, staff, hodUsers] = await Promise.all([
+      tx.department.findMany({
+        where: { tenantId },
+        select: { code: true, name: true },
+        orderBy: { code: 'asc' },
+      }),
+      tx.$queryRawUnsafe<Array<{ holderType: string; holderId: string }>>(
+        `SELECT "holderType", "holderId" FROM "IdCard" WHERE "tenantId" = $1 AND "status" = 'ACTIVE'`,
+        tenantId,
+      ),
+      tx.student.findMany({
+        where: {
+          tenantId,
+          status: 'ACTIVE',
+          ...(deptFilter ? { department: { code: deptFilter } } : {}),
+        },
+        include: {
+          department: { select: { code: true } },
+          programme: { select: { code: true } },
+        },
+        orderBy: { registrationNumber: 'asc' },
+      }),
+      tx.staffProfile.findMany({
+        where: {
+          tenantId,
+          isActive: true,
+          ...(deptFilter ? { department: { code: deptFilter } } : {}),
+        },
+        include: { department: { select: { code: true } } },
+        orderBy: { employeeCode: 'asc' },
+      }),
+      tx.userRole.findMany({
+        where: {
+          role: { tenantId, code: 'HOD' },
+          membership: { tenantId, isActive: true },
+        },
+        select: { membership: { select: { user: { select: { email: true } } } } },
+      }),
+    ]);
+
+    const hodEmailSet = new Set(hodUsers.map((u) => u.membership.user.email.toLowerCase()));
+    const activeStudentIds = new Set<string>();
+    const activeStaffIds = new Set<string>();
+    for (const c of activeCards) {
+      if (c.holderType === 'STUDENT') activeStudentIds.add(c.holderId);
+      if (c.holderType === 'FACULTY' || c.holderType === 'HOD') activeStaffIds.add(c.holderId);
+    }
+
+    const deptMap = new Map<
+      string,
+      { code: string; name: string; students: number; faculty: number; hods: number; total: number }
+    >();
+    for (const d of depts) {
+      deptMap.set(d.code.toUpperCase(), {
+        code: d.code,
+        name: d.name,
+        students: 0,
+        faculty: 0,
+        hods: 0,
+        total: 0,
+      });
+    }
+
+    const unpublished: IssueIdCardInput[] = [];
+    const counts = { students: 0, faculty: 0, hods: 0, total: 0 };
+
+    for (const s of students) {
+      if (activeStudentIds.has(s.id)) continue;
+      const dCode = s.department.code.toUpperCase();
+      const bucket = deptMap.get(dCode);
+      if (bucket) {
+        bucket.students += 1;
+        bucket.total += 1;
+      }
+      if (typeFilter === 'ALL' || typeFilter === 'STUDENT') {
+        counts.students += 1;
+        counts.total += 1;
+        unpublished.push({
+          holderType: 'STUDENT',
+          holderId: s.id,
+          holderCode: s.registrationNumber,
+          holderName: s.fullName,
+          holderEmail: s.email,
+          departmentCode: s.department.code,
+          designationOrProgramme: `${s.programme.code} · Sem ${s.semester}`,
+        });
+      }
+    }
+
+    for (const st of staff) {
+      if (activeStaffIds.has(st.id)) continue;
+      const isHod =
+        hodEmailSet.has(st.email.toLowerCase()) ||
+        st.designation.toUpperCase().includes('HOD') ||
+        st.employeeCode.toUpperCase().startsWith('HOD');
+      const role: 'FACULTY' | 'HOD' = isHod ? 'HOD' : 'FACULTY';
+      const dCode = st.department.code.toUpperCase();
+      const bucket = deptMap.get(dCode);
+      if (bucket) {
+        if (isHod) bucket.hods += 1;
+        else bucket.faculty += 1;
+        bucket.total += 1;
+      }
+      if (typeFilter === 'ALL' || typeFilter === role) {
+        if (isHod) counts.hods += 1;
+        else counts.faculty += 1;
+        counts.total += 1;
+        unpublished.push({
+          holderType: role,
+          holderId: st.id,
+          holderCode: st.employeeCode,
+          holderName: st.fullName,
+          holderEmail: st.email,
+          departmentCode: st.department.code,
+          designationOrProgramme: st.designation,
+        });
+      }
+    }
+
+    return {
+      unpublished,
+      counts,
+      departments: [...deptMap.values()],
+    };
   }
 
   @Get()
@@ -91,20 +253,152 @@ export class IdCardsController {
         }
       }
 
-      const rows = await tx.$queryRawUnsafe<IdCardRow[]>(
-        `SELECT "id","cardNumber","holderType","holderId","holderCode",
-                "holderName","holderEmail","departmentCode","designationOrProgramme",
-                "status","issuedAt","validUntil"
-         FROM "IdCard"
-         WHERE ${clauses.join(' AND ')}
-         ORDER BY "issuedAt" DESC
-         LIMIT 200`,
-        ...params,
-      );
+      const [rows, countRows] = await Promise.all([
+        tx.$queryRawUnsafe<IdCardRow[]>(
+          `SELECT "id","cardNumber","holderType","holderId","holderCode",
+                  "holderName","holderEmail","departmentCode","designationOrProgramme",
+                  "status","issuedAt","validUntil"
+           FROM "IdCard"
+           WHERE ${clauses.join(' AND ')}
+           ORDER BY "issuedAt" DESC
+           LIMIT 200`,
+          ...params,
+        ),
+        tx.$queryRawUnsafe<Array<{ total: bigint }>>(
+          `SELECT COUNT(*)::bigint AS total FROM "IdCard" WHERE ${clauses.join(' AND ')}`,
+          ...params,
+        ),
+      ]);
       return {
         institutionName: tenant.name,
         data: rows.map(serializeIdCard),
+        totalCount: Number(countRows[0]?.total ?? rows.length),
         scope: tier,
+      };
+    });
+  }
+
+  /**
+   * Returns exact counts of active Students, Faculty, and HODs who do not yet
+   * have an ACTIVE published digital ID card.
+   */
+  @Get('unpublished-summary')
+  @RequirePermissions('tenant:manage')
+  @ApiQuery({ name: 'departmentCode', required: false })
+  @ApiQuery({ name: 'tenant', required: false })
+  async getUnpublishedSummary(
+    @CurrentActor() actor: AuthActor | undefined,
+    @Query('departmentCode') departmentCode?: string,
+    @Query('tenant') tenantSlug?: string,
+  ) {
+    this.assertAdmin(actor);
+    const tenant = await this.tenants.resolveActiveTenant(tenantSlug);
+    return this.prisma.withTenant(tenant.id, async (tx) => {
+      const result = await this.collectUnpublishedHolders(tx, tenant.id, {
+        departmentCode,
+        holderType: 'ALL',
+      });
+      return {
+        ...result.counts,
+        departments: result.departments,
+      };
+    });
+  }
+
+  /**
+   * Bulk-publishes digital ID cards strictly for active holders who do not yet
+   * have an ACTIVE ID card. Supports dryRun preview and optional role/department filters.
+   */
+  @Post('bulk-publish')
+  @RequirePermissions('tenant:manage')
+  @ApiQuery({ name: 'tenant', required: false })
+  async bulkPublish(
+    @Body() dto: BulkPublishIdCardsDto,
+    @CurrentActor() actor: AuthActor | undefined,
+    @Req() req: Request & { requestId?: string },
+    @Query('tenant') tenantSlug?: string,
+  ) {
+    this.assertAdmin(actor);
+    const tenant = await this.tenants.resolveActiveTenant(tenantSlug);
+    const dryRun = Boolean(dto.dryRun);
+    const deptLabel =
+      dto.departmentCode?.trim() && dto.departmentCode.trim().toUpperCase() !== 'ALL'
+        ? dto.departmentCode.trim().toUpperCase()
+        : 'ALL';
+
+    return this.prisma.withTenant(tenant.id, async (tx) => {
+      const { unpublished, counts } = await this.collectUnpublishedHolders(tx, tenant.id, {
+        departmentCode: deptLabel,
+        holderType: dto.holderType,
+      });
+
+      if (dryRun) {
+        return {
+          dryRun: true,
+          holderType: dto.holderType,
+          departmentCode: deptLabel,
+          publishedCount: 0,
+          eligibleCount: unpublished.length,
+          byRole: {
+            students: counts.students,
+            faculty: counts.faculty,
+            hods: counts.hods,
+          },
+          sampleHolders: unpublished.slice(0, 10).map((u) => ({
+            holderType: u.holderType,
+            holderCode: u.holderCode,
+            holderName: u.holderName,
+            departmentCode: u.departmentCode,
+            designationOrProgramme: u.designationOrProgramme,
+          })),
+          sampleCards: [],
+          remainingUnpublished: unpublished.length,
+        };
+      }
+
+      const issued = await this.idCards.issueIdCardsBulk(
+        tx,
+        tenant.id,
+        unpublished,
+        actor?.userId,
+      );
+
+      if (issued.issuedCount > 0) {
+        await this.audit.record(tx, {
+          tenantId: tenant.id,
+          actorId: actor?.userId,
+          action: 'ID_CARDS_BULK_PUBLISHED',
+          entityType: 'IdCard',
+          entityId: tenant.id,
+          metadata: {
+            holderType: dto.holderType,
+            departmentCode: deptLabel,
+            publishedCount: issued.issuedCount,
+            byRole: {
+              students: counts.students,
+              faculty: counts.faculty,
+              hods: counts.hods,
+            },
+            sampleCardNumbers: issued.sampleCards.map((c) => c.cardNumber),
+          },
+          requestId: req.requestId,
+        });
+      }
+
+      return {
+        dryRun: false,
+        holderType: dto.holderType,
+        departmentCode: deptLabel,
+        publishedCount: issued.issuedCount,
+        eligibleCount: unpublished.length,
+        byRole: {
+          students: counts.students,
+          faculty: counts.faculty,
+          hods: counts.hods,
+        },
+        sampleHolders: [],
+        sampleCards: issued.sampleCards,
+        remainingUnpublished: Math.max(0, unpublished.length - issued.issuedCount),
       };
     });
   }

@@ -5,13 +5,32 @@ import Link from 'next/link';
 import { AppShell } from '@/components/AppShell';
 import { Button } from '@/components/Button';
 import {
+  deleteCourseApi,
+  deleteDegreeApi,
+  fetchCourses,
+  fetchDegrees,
   fetchInstitutionOverview,
   fetchStaff,
   postInstitutionJson,
   type CampusView,
+  type CourseAdminView,
+  type DegreeAdminView,
   type DepartmentAdminView,
   type HodAdminView,
 } from '@/lib/api';
+
+const DEGREE_PRESETS = [
+  { short: 'B.Tech', prefix: 'BTECH', name: 'Bachelor of Technology', years: 4 },
+  { short: 'M.Tech', prefix: 'MTECH', name: 'Master of Technology', years: 2 },
+  { short: 'BCA', prefix: 'BCA', name: 'Bachelor of Computer Applications', years: 3 },
+  { short: 'MCA', prefix: 'MCA', name: 'Master of Computer Applications', years: 2 },
+  { short: 'BBA', prefix: 'BBA', name: 'Bachelor of Business Administration', years: 3 },
+  { short: 'MBA', prefix: 'MBA', name: 'Master of Business Administration', years: 2 },
+  { short: 'B.Sc', prefix: 'BSC', name: 'Bachelor of Science', years: 3 },
+  { short: 'M.Sc', prefix: 'MSC', name: 'Master of Science', years: 2 },
+  { short: 'B.Com', prefix: 'BCOM', name: 'Bachelor of Commerce', years: 3 },
+  { short: 'Ph.D', prefix: 'PHD', name: 'Doctor of Philosophy', years: 3 },
+] as const;
 
 interface SimpleStaffOption {
   id: string;
@@ -24,6 +43,8 @@ interface SimpleStaffOption {
 export default function DepartmentsPage() {
   const [campuses, setCampuses] = useState<CampusView[]>([]);
   const [departments, setDepartments] = useState<DepartmentAdminView[]>([]);
+  const [degrees, setDegrees] = useState<DegreeAdminView[]>([]);
+  const [courses, setCourses] = useState<CourseAdminView[]>([]);
   const [hods, setHods] = useState<HodAdminView[]>([]);
   const [staffOptions, setStaffOptions] = useState<SimpleStaffOption[]>([]);
   const [loading, setLoading] = useState(true);
@@ -35,6 +56,20 @@ export default function DepartmentsPage() {
   const [deptCode, setDeptCode] = useState('');
   const [deptName, setDeptName] = useState('');
   const [campusId, setCampusId] = useState('');
+
+  // Create Degree form
+  const [degDeptId, setDegDeptId] = useState('');
+  const [degCode, setDegCode] = useState('');
+  const [degName, setDegName] = useState('');
+  const [degYears, setDegYears] = useState('4');
+
+  // Create Course / Subject form
+  const [courseProgId, setCourseProgId] = useState('');
+  const [courseCode, setCourseCode] = useState('');
+  const [courseTitle, setCourseTitle] = useState('');
+  const [courseCredits, setCourseCredits] = useState('4');
+  const [courseSemester, setCourseSemester] = useState('1');
+  const [courseSection, setCourseSection] = useState('A');
 
   // Create / Assign HOD form
   const [hodMode, setHodMode] = useState<'new' | 'promote'>('new');
@@ -48,8 +83,10 @@ export default function DepartmentsPage() {
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
-    const [instRes, staffRes] = await Promise.all([
+    const [instRes, degRes, courseRes, staffRes] = await Promise.all([
       fetchInstitutionOverview(),
+      fetchDegrees(),
+      fetchCourses(),
       fetchStaff({ limit: 100 }),
     ]);
     if (instRes.ok) {
@@ -58,7 +95,14 @@ export default function DepartmentsPage() {
       setHods(instRes.hods);
       setCampusId((prev) => prev || instRes.campuses[0]?.id || '');
       setHodDeptId((prev) => prev || instRes.departments[0]?.id || '');
+      setDegDeptId((prev) => prev || instRes.departments[0]?.id || '');
     } else setError(instRes.error);
+
+    if (degRes.ok) {
+      setDegrees(degRes.data);
+      setCourseProgId((prev) => prev || degRes.data[0]?.id || '');
+    }
+    if (courseRes.ok) setCourses(courseRes.data);
 
     if (staffRes.ok) {
       setStaffOptions(
@@ -96,6 +140,83 @@ export default function DepartmentsPage() {
       setNotice(`Created department ${res.data.code} — ${res.data.name}.`);
       await load();
       setHodDeptId(res.data.id);
+      setDegDeptId(res.data.id);
+    } else setError(res.error);
+  }
+
+  function applyDegreePreset(preset: (typeof DEGREE_PRESETS)[number]) {
+    const deptCodeStr = departments.find((d) => d.id === degDeptId)?.code ?? '';
+    setDegCode(deptCodeStr ? `${preset.prefix}-${deptCodeStr}` : preset.prefix);
+    setDegName(deptCodeStr ? `${preset.name} (${deptCodeStr})` : preset.name);
+    setDegYears(String(preset.years));
+  }
+
+  async function handleCreateDegree(e: React.FormEvent) {
+    e.preventDefault();
+    if (!degDeptId) return;
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+    const res = await postInstitutionJson('degrees', {
+      departmentId: degDeptId,
+      code: degCode,
+      name: degName,
+      durationYrs: Math.min(8, Math.max(1, Number(degYears) || 4)),
+    });
+    setSaving(false);
+    if (res.ok) {
+      setDegCode('');
+      setDegName('');
+      setNotice(`Added degree ${res.data.code} — ${res.data.name} (${res.data.durationYrs} yrs). Now selectable when enrolling students.`);
+      await load();
+    } else setError(res.error);
+  }
+
+  async function handleDeleteDegree(id: string, code: string) {
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+    const res = await deleteDegreeApi(id);
+    setSaving(false);
+    if (res.ok) {
+      setNotice(`Removed unused degree ${code}.`);
+      await load();
+    } else setError(res.error);
+  }
+
+  async function handleCreateCourse(e: React.FormEvent) {
+    e.preventDefault();
+    if (!courseProgId) return;
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+    const res = await postInstitutionJson('courses', {
+      programmeId: courseProgId,
+      code: courseCode,
+      title: courseTitle,
+      credits: Math.max(0.5, Number(courseCredits) || 4),
+      semester: Math.min(12, Math.max(1, Number(courseSemester) || 1)),
+      sectionCode: courseSection.trim() || 'A',
+      createOffering: true,
+    });
+    setSaving(false);
+    if (res.ok) {
+      setCourseCode('');
+      setCourseTitle('');
+      setNotice(`Added subject ${res.data.code} — ${res.data.title} (active offering ready for faculty & attendance).`);
+      await load();
+    } else setError(res.error);
+  }
+
+  async function handleDeleteCourse(id: string, code: string) {
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+    const res = await deleteCourseApi(id);
+    setSaving(false);
+    if (res.ok) {
+      setNotice(`Removed unused subject ${code}.`);
+      await load();
     } else setError(res.error);
   }
 
@@ -145,7 +266,7 @@ export default function DepartmentsPage() {
           <div>
             <div className="ck-label">Institution Admin · Departments, HODs &amp; Auto IDs</div>
             <h1 style={{ margin: '4px 0 0', fontSize: '1.75rem', letterSpacing: '-0.02em' }}>
-              Departments &amp; HODs
+              Departments, Degrees &amp; HODs
             </h1>
           </div>
           <Link href="/id-cards" className="ck-btn ck-btn-secondary">
@@ -317,6 +438,232 @@ export default function DepartmentsPage() {
             </form>
           </section>
         </div>
+
+        <section className="ck-card ck-card-compact" style={{ marginBottom: 16 }}>
+          <div className="ck-label">Add Degree / Programme</div>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            {DEGREE_PRESETS.map((preset) => (
+              <button
+                key={preset.short}
+                type="button"
+                className="ck-badge"
+                style={{ cursor: 'pointer', background: 'var(--ivory)' }}
+                onClick={() => applyDegreePreset(preset)}
+              >
+                + {preset.short}
+              </button>
+            ))}
+          </div>
+          <form onSubmit={(e) => void handleCreateDegree(e)} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <select
+              className="ck-select"
+              aria-label="Degree department"
+              value={degDeptId}
+              onChange={(e) => setDegDeptId(e.target.value)}
+              required
+            >
+              {departments.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.code} — {d.name}
+                </option>
+              ))}
+            </select>
+            <input
+              className="ck-input ck-mono-id"
+              placeholder="Code (e.g. BCA-CA)"
+              value={degCode}
+              onChange={(e) => setDegCode(e.target.value)}
+              required
+              minLength={2}
+              style={{ width: 150 }}
+            />
+            <input
+              className="ck-input"
+              placeholder="Degree full name"
+              value={degName}
+              onChange={(e) => setDegName(e.target.value)}
+              required
+              minLength={2}
+              style={{ flex: 1, minWidth: 220 }}
+            />
+            <input
+              className="ck-input ck-mono-id"
+              type="number"
+              min={1}
+              max={8}
+              aria-label="Duration in years"
+              value={degYears}
+              onChange={(e) => setDegYears(e.target.value)}
+              style={{ width: 78 }}
+              title="Duration in years"
+            />
+            <span className="ck-meta" style={{ fontSize: '0.75rem' }}>yrs</span>
+            <Button variant="primary" type="submit" disabled={saving || departments.length === 0}>
+              {saving ? 'Adding…' : 'Add degree'}
+            </Button>
+          </form>
+        </section>
+
+        <section className="ck-card ck-card-compact" style={{ marginBottom: 16 }}>
+          <div className="ck-label">Degrees / Programmes ({degrees.length})</div>
+          {degrees.length === 0 ? (
+            <p className="ck-card-context" style={{ margin: 0 }}>
+              No degrees added yet. Click any preset chip above (e.g. + B.Tech, + BCA, + MBA) to add one quickly.
+            </p>
+          ) : (
+            <div className="ck-table-wrap">
+              <table className="ck-table">
+                <thead>
+                  <tr>
+                    <th>Code</th>
+                    <th>Degree Name</th>
+                    <th>Department</th>
+                    <th>Duration</th>
+                    <th>Students</th>
+                    <th>Courses</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {degrees.map((deg) => (
+                    <tr key={deg.id}>
+                      <td className="ck-mono-id" style={{ fontWeight: 700 }}>{deg.code}</td>
+                      <td>{deg.name}</td>
+                      <td><span className="ck-badge ck-badge-mint">{deg.departmentCode}</span></td>
+                      <td className="ck-mono-id">{deg.durationYrs} yrs ({deg.durationYrs * 2} sem)</td>
+                      <td className="ck-mono-id">{deg.studentCount}</td>
+                      <td className="ck-mono-id">{deg.courseCount}</td>
+                      <td>
+                        <Button
+                          variant="secondary"
+                          disabled={saving || deg.studentCount > 0 || deg.courseCount > 0}
+                          onClick={() => void handleDeleteDegree(deg.id, deg.code)}
+                        >
+                          Delete
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+
+        <section className="ck-card ck-card-compact" style={{ marginBottom: 16 }}>
+          <div className="ck-label">Add Course / Subject (Auto-creates Active Offering)</div>
+          <form onSubmit={(e) => void handleCreateCourse(e)} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <select
+              className="ck-select"
+              aria-label="Course degree"
+              value={courseProgId}
+              onChange={(e) => setCourseProgId(e.target.value)}
+              required
+            >
+              {degrees.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.code} ({d.departmentCode})
+                </option>
+              ))}
+            </select>
+            <input
+              className="ck-input ck-mono-id"
+              placeholder="Code (e.g. CS301)"
+              value={courseCode}
+              onChange={(e) => setCourseCode(e.target.value)}
+              required
+              style={{ width: 130 }}
+            />
+            <input
+              className="ck-input"
+              placeholder="Subject title"
+              value={courseTitle}
+              onChange={(e) => setCourseTitle(e.target.value)}
+              required
+              style={{ flex: 1, minWidth: 200 }}
+            />
+            <input
+              className="ck-input ck-mono-id"
+              type="number"
+              step="0.5"
+              min={0.5}
+              max={12}
+              aria-label="Credits"
+              value={courseCredits}
+              onChange={(e) => setCourseCredits(e.target.value)}
+              style={{ width: 70 }}
+              title="Credits"
+            />
+            <span className="ck-meta" style={{ fontSize: '0.72rem' }}>cr</span>
+            <input
+              className="ck-input ck-mono-id"
+              type="number"
+              min={1}
+              max={12}
+              aria-label="Semester"
+              value={courseSemester}
+              onChange={(e) => setCourseSemester(e.target.value)}
+              style={{ width: 64 }}
+              title="Semester"
+            />
+            <span className="ck-meta" style={{ fontSize: '0.72rem' }}>sem</span>
+            <input
+              className="ck-input ck-mono-id"
+              placeholder="Sec"
+              value={courseSection}
+              onChange={(e) => setCourseSection(e.target.value)}
+              style={{ width: 64 }}
+              title="Section"
+            />
+            <Button variant="primary" type="submit" disabled={saving || degrees.length === 0}>
+              {saving ? 'Adding…' : 'Add subject'}
+            </Button>
+          </form>
+        </section>
+
+        <section className="ck-card ck-card-compact" style={{ marginBottom: 16 }}>
+          <div className="ck-label">Courses / Subjects ({courses.length})</div>
+          {courses.length === 0 ? (
+            <p className="ck-card-context" style={{ margin: 0 }}>No courses added yet.</p>
+          ) : (
+            <div className="ck-table-wrap">
+              <table className="ck-table">
+                <thead>
+                  <tr>
+                    <th>Code</th>
+                    <th>Subject</th>
+                    <th>Degree</th>
+                    <th>Dept</th>
+                    <th>Sem / Credits</th>
+                    <th>Offerings</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {courses.map((c) => (
+                    <tr key={c.id}>
+                      <td className="ck-mono-id" style={{ fontWeight: 700 }}>{c.code}</td>
+                      <td>{c.title}</td>
+                      <td className="ck-mono-id">{c.programmeCode}</td>
+                      <td><span className="ck-badge ck-badge-mint">{c.departmentCode}</span></td>
+                      <td className="ck-mono-id">Sem {c.semester} · {c.credits} cr</td>
+                      <td className="ck-mono-id">{c.offeringCount}</td>
+                      <td>
+                        <Button
+                          variant="secondary"
+                          disabled={saving}
+                          onClick={() => void handleDeleteCourse(c.id, c.code)}
+                        >
+                          Delete
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
 
         <section className="ck-card ck-card-compact" style={{ marginBottom: 16 }}>
           <div className="ck-label">Departments ({departments.length})</div>

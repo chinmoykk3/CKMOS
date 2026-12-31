@@ -59,6 +59,16 @@ export function serializeIdCard(r: IdCardRow): SerializedIdCard {
   };
 }
 
+export interface IssueIdCardInput {
+  holderType: IdCardHolderType;
+  holderId: string;
+  holderCode: string;
+  holderName: string;
+  holderEmail: string;
+  departmentCode: string;
+  designationOrProgramme: string;
+}
+
 @Injectable()
 export class IdCardService {
   /**
@@ -72,18 +82,37 @@ export class IdCardService {
     segment: string,
     year = new Date().getUTCFullYear(),
   ): Promise<string> {
+    const startSeq = await this.reserveAllottedIdRange(tx, tenantId, prefix, segment, 1, year);
+    const yy = String(year).slice(-2);
+    return formatAllottedId(prefix, yy, segment, startSeq);
+  }
+
+  /**
+   * Atomically reserves `count` consecutive sequence numbers for a prefix+year+segment
+   * in a single query and returns the first allocated sequence number.
+   */
+  async reserveAllottedIdRange(
+    tx: Prisma.TransactionClient,
+    tenantId: string,
+    prefix: IdPrefix,
+    segment: string,
+    count: number,
+    year = new Date().getUTCFullYear(),
+  ): Promise<number> {
+    const safeCount = Math.max(1, Math.floor(count));
     const yy = String(year).slice(-2);
     const scopeKey = buildSequenceScopeKey(prefix, yy, segment);
     const rows = await tx.$queryRawUnsafe<Array<{ lastValue: number }>>(
       `INSERT INTO "IdSequence" ("tenantId", "scopeKey", "lastValue", "updatedAt")
-       VALUES ($1, $2, 1, now())
+       VALUES ($1, $2, $3, now())
        ON CONFLICT ("tenantId", "scopeKey")
-       DO UPDATE SET "lastValue" = "IdSequence"."lastValue" + 1, "updatedAt" = now()
+       DO UPDATE SET "lastValue" = "IdSequence"."lastValue" + $3, "updatedAt" = now()
        RETURNING "lastValue"`,
       tenantId,
       scopeKey,
+      safeCount,
     );
-    return formatAllottedId(prefix, yy, segment, Number(rows[0].lastValue));
+    return Number(rows[0].lastValue) - safeCount + 1;
   }
 
   /**
@@ -93,15 +122,7 @@ export class IdCardService {
   async issueIdCard(
     tx: Prisma.TransactionClient,
     tenantId: string,
-    input: {
-      holderType: IdCardHolderType;
-      holderId: string;
-      holderCode: string;
-      holderName: string;
-      holderEmail: string;
-      departmentCode: string;
-      designationOrProgramme: string;
-    },
+    input: IssueIdCardInput,
     issuedById?: string,
   ): Promise<SerializedIdCard> {
     await tx.$queryRawUnsafe(
@@ -144,5 +165,96 @@ export class IdCardService {
     );
 
     return serializeIdCard(inserted[0]);
+  }
+
+  /**
+   * Bulk-issues digital ID cards for holders who do NOT currently have an ACTIVE card.
+   * Reserves sequence ranges per holderType in O(1) queries and inserts in bounded chunks
+   * so publishing 1,000+ cards finishes quickly inside a single tenant transaction.
+   */
+  async issueIdCardsBulk(
+    tx: Prisma.TransactionClient,
+    tenantId: string,
+    inputs: IssueIdCardInput[],
+    issuedById?: string,
+    sampleLimit = 10,
+  ): Promise<{ issuedCount: number; sampleCards: SerializedIdCard[] }> {
+    if (inputs.length === 0) {
+      return { issuedCount: 0, sampleCards: [] };
+    }
+
+    const now = new Date();
+    const yy = String(now.getUTCFullYear()).slice(-2);
+    const byType = new Map<IdCardHolderType, IssueIdCardInput[]>();
+    for (const item of inputs) {
+      const list = byType.get(item.holderType) ?? [];
+      list.push(item);
+      byType.set(item.holderType, list);
+    }
+
+    const CHUNK_SIZE = 200;
+    let issuedCount = 0;
+    const sampleCards: SerializedIdCard[] = [];
+
+    for (const [holderType, group] of byType.entries()) {
+      const segment = holderTypeToCardSegment(holderType);
+      const startSeq = await this.reserveAllottedIdRange(
+        tx,
+        tenantId,
+        'IDC',
+        segment,
+        group.length,
+        now.getUTCFullYear(),
+      );
+      const validUntil = computeCardValidUntilIso(holderType, now);
+
+      for (let offset = 0; offset < group.length; offset += CHUNK_SIZE) {
+        const chunk = group.slice(offset, offset + CHUNK_SIZE);
+        const valuesSql: string[] = [];
+        const params: unknown[] = [];
+
+        chunk.forEach((item, idx) => {
+          const cardNumber = formatAllottedId('IDC', yy, segment, startSeq + offset + idx);
+          const base = params.length;
+          params.push(
+            tenantId,
+            cardNumber,
+            item.holderType,
+            item.holderId,
+            item.holderCode.trim(),
+            item.holderName.trim(),
+            item.holderEmail.trim().toLowerCase(),
+            item.departmentCode.trim().toUpperCase(),
+            item.designationOrProgramme.trim(),
+            validUntil,
+            issuedById ?? null,
+          );
+          valuesSql.push(
+            `($${base + 1},$${base + 2},$${base + 3},$${base + 4},$${base + 5},$${base + 6},$${base + 7},$${base + 8},$${base + 9},'ACTIVE',$${base + 10}::date,$${base + 11})`,
+          );
+        });
+
+        const inserted = await tx.$queryRawUnsafe<IdCardRow[]>(
+          `INSERT INTO "IdCard" (
+            "tenantId","cardNumber","holderType","holderId","holderCode",
+            "holderName","holderEmail","departmentCode","designationOrProgramme",
+            "status","validUntil","issuedById"
+          ) VALUES ${valuesSql.join(',')}
+          RETURNING "id","cardNumber","holderType","holderId","holderCode",
+                    "holderName","holderEmail","departmentCode","designationOrProgramme",
+                    "status","issuedAt","validUntil"`,
+          ...params,
+        );
+
+        issuedCount += inserted.length;
+        for (const row of inserted) {
+          if (sampleCards.length < sampleLimit) {
+            sampleCards.push(serializeIdCard(row));
+          }
+        }
+      }
+    }
+
+    return { issuedCount, sampleCards };
   }
 }

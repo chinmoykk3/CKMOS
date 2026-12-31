@@ -18,6 +18,7 @@
     "db:generate": "pnpm --filter @ckmos/api db:generate",
     "db:migrate": "pnpm --filter @ckmos/api db:migrate",
     "db:push": "pnpm --filter @ckmos/api db:push",
+    "db:sql": "powershell -ExecutionPolicy Bypass -File infra/scripts/apply-sql.ps1",
     "db:seed": "pnpm --filter @ckmos/api db:seed",
     "test:rls": "pnpm --filter @ckmos/api test:rls",
     "test:load": "pnpm --filter @ckmos/api test:load",

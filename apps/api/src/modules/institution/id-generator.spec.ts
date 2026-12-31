@@ -28,3 +28,10 @@ test('computeCardValidUntilIso sets 4-year validity for students and 5-year vali
   assert.equal(computeCardValidUntilIso('FACULTY', base), '2031-12-31');
   assert.equal(computeCardValidUntilIso('HOD', base), '2031-12-31');
 });
+
+test('formats sequential bulk ID card ranges without collisions', () => {
+  const seg = holderTypeToCardSegment('STUDENT');
+  const start = 15;
+  const batch = Array.from({ length: 3 }, (_, i) => formatAllottedId('IDC', '26', seg, start + i));
+  assert.deepEqual(batch, ['IDC26-STU-0015', 'IDC26-STU-0016', 'IDC26-STU-0017']);
+});

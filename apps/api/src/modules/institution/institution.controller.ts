@@ -3,9 +3,11 @@ import {
   Body,
   ConflictException,
   Controller,
+  Delete,
   ForbiddenException,
   Get,
   NotFoundException,
+  Param,
   Post,
   Query,
   Req,
@@ -14,11 +16,16 @@ import { ApiBearerAuth, ApiQuery, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { randomUUID } from 'node:crypto';
 import {
+  IsBoolean,
   IsEmail,
+  IsInt,
+  IsNumber,
   IsOptional,
   IsString,
   IsUUID,
+  Max,
   MaxLength,
+  Min,
   MinLength,
 } from 'class-validator';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -44,6 +51,60 @@ class CreateDepartmentDto {
   @IsOptional()
   @IsUUID()
   campusId?: string;
+}
+
+class CreateDegreeDto {
+  @IsString()
+  @MinLength(2)
+  @MaxLength(32)
+  code!: string;
+
+  @IsString()
+  @MinLength(2)
+  @MaxLength(140)
+  name!: string;
+
+  @IsUUID()
+  departmentId!: string;
+
+  @IsInt()
+  @Min(1)
+  @Max(8)
+  durationYrs!: number;
+}
+
+class CreateCourseDto {
+  @IsUUID()
+  programmeId!: string;
+
+  @IsString()
+  @MinLength(2)
+  @MaxLength(24)
+  code!: string;
+
+  @IsString()
+  @MinLength(2)
+  @MaxLength(160)
+  title!: string;
+
+  @IsNumber()
+  @Min(0.5)
+  @Max(12)
+  credits!: number;
+
+  @IsInt()
+  @Min(1)
+  @Max(12)
+  semester!: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(16)
+  sectionCode?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  createOffering?: boolean;
 }
 
 class CreateOrAssignHodDto {
@@ -252,6 +313,366 @@ export class InstitutionController {
         programmeCount: 0,
         hod: null,
       };
+    });
+  }
+
+  @Get('degrees')
+  @RequirePermissions('overview:read')
+  @ApiQuery({ name: 'tenant', required: false })
+  async listDegrees(@Query('tenant') tenantSlug?: string) {
+    const tenant = await this.tenants.resolveActiveTenant(tenantSlug);
+    return this.prisma.withTenant(tenant.id, async (tx) => {
+      const rows = await tx.programme.findMany({
+        where: { tenantId: tenant.id },
+        include: {
+          department: { select: { id: true, code: true, name: true } },
+          _count: { select: { students: true, courses: true } },
+        },
+        orderBy: [{ department: { code: 'asc' } }, { code: 'asc' }],
+      });
+      return {
+        data: rows.map((p) => ({
+          id: p.id,
+          code: p.code,
+          name: p.name,
+          durationYrs: p.durationYrs,
+          departmentId: p.department.id,
+          departmentCode: p.department.code,
+          departmentName: p.department.name,
+          studentCount: p._count.students,
+          courseCount: p._count.courses,
+        })),
+      };
+    });
+  }
+
+  @Post('degrees')
+  @RequirePermissions('tenant:manage')
+  @ApiQuery({ name: 'tenant', required: false })
+  async createDegree(
+    @Body() dto: CreateDegreeDto,
+    @CurrentActor() actor: AuthActor | undefined,
+    @Req() req: Request & { requestId?: string },
+    @Query('tenant') tenantSlug?: string,
+  ) {
+    this.assertAdmin(actor);
+    const tenant = await this.tenants.resolveActiveTenant(tenantSlug);
+    const code = dto.code.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+    if (code.length < 2) {
+      throw new BadRequestException({
+        code: 'INVALID_DEGREE_CODE',
+        message: 'Degree code must contain at least 2 alphanumeric characters.',
+      });
+    }
+
+    return this.prisma.withTenant(tenant.id, async (tx) => {
+      const [dept, dup] = await Promise.all([
+        tx.department.findFirst({
+          where: { id: dto.departmentId, tenantId: tenant.id },
+          select: { id: true, code: true, name: true },
+        }),
+        tx.programme.findUnique({
+          where: { tenantId_code: { tenantId: tenant.id, code } },
+          select: { id: true },
+        }),
+      ]);
+      if (!dept) {
+        throw new NotFoundException({ code: 'DEPARTMENT_NOT_FOUND', message: 'Department not found.' });
+      }
+      if (dup) {
+        throw new ConflictException({
+          code: 'DUPLICATE_DEGREE_CODE',
+          message: `Degree code "${code}" already exists in this institution.`,
+        });
+      }
+
+      const created = await tx.programme.create({
+        data: {
+          tenantId: tenant.id,
+          departmentId: dept.id,
+          code,
+          name: dto.name.trim(),
+          durationYrs: dto.durationYrs,
+        },
+      });
+
+      await this.audit.record(tx, {
+        tenantId: tenant.id,
+        actorId: actor?.userId,
+        action: 'DEGREE_CREATED',
+        entityType: 'Programme',
+        entityId: created.id,
+        metadata: { code: created.code, name: created.name, departmentCode: dept.code, durationYrs: created.durationYrs },
+        requestId: req.requestId,
+      });
+
+      return {
+        id: created.id,
+        code: created.code,
+        name: created.name,
+        durationYrs: created.durationYrs,
+        departmentId: dept.id,
+        departmentCode: dept.code,
+        departmentName: dept.name,
+        studentCount: 0,
+        courseCount: 0,
+      };
+    });
+  }
+
+  @Delete('degrees/:id')
+  @RequirePermissions('tenant:manage')
+  @ApiQuery({ name: 'tenant', required: false })
+  async deleteDegree(
+    @Param('id') id: string,
+    @CurrentActor() actor: AuthActor | undefined,
+    @Req() req: Request & { requestId?: string },
+    @Query('tenant') tenantSlug?: string,
+  ) {
+    this.assertAdmin(actor);
+    const tenant = await this.tenants.resolveActiveTenant(tenantSlug);
+    return this.prisma.withTenant(tenant.id, async (tx) => {
+      const existing = await tx.programme.findFirst({
+        where: { id, tenantId: tenant.id },
+        include: { _count: { select: { students: true, courses: true } } },
+      });
+      if (!existing) {
+        throw new NotFoundException({ code: 'DEGREE_NOT_FOUND', message: 'Degree was not found.' });
+      }
+      if (existing._count.students > 0 || existing._count.courses > 0) {
+        throw new ConflictException({
+          code: 'DEGREE_IN_USE',
+          message: `Cannot delete ${existing.code} while ${existing._count.students} student(s) or ${existing._count.courses} course(s) are linked.`,
+        });
+      }
+      await tx.programme.delete({ where: { id: existing.id } });
+      await this.audit.record(tx, {
+        tenantId: tenant.id,
+        actorId: actor?.userId,
+        action: 'DEGREE_DELETED',
+        entityType: 'Programme',
+        entityId: existing.id,
+        metadata: { code: existing.code },
+        requestId: req.requestId,
+      });
+      return { id: existing.id, deleted: true };
+    });
+  }
+
+  @Get('courses')
+  @RequirePermissions('overview:read')
+  @ApiQuery({ name: 'tenant', required: false })
+  async listCourses(@Query('tenant') tenantSlug?: string) {
+    const tenant = await this.tenants.resolveActiveTenant(tenantSlug);
+    return this.prisma.withTenant(tenant.id, async (tx) => {
+      const rows = await tx.course.findMany({
+        where: { tenantId: tenant.id },
+        include: {
+          programme: {
+            select: { code: true, department: { select: { code: true } } },
+          },
+          _count: { select: { offerings: true } },
+        },
+        orderBy: [{ programme: { code: 'asc' } }, { semester: 'asc' }, { code: 'asc' }],
+      });
+      return {
+        data: rows.map((c) => ({
+          id: c.id,
+          code: c.code,
+          title: c.title,
+          credits: Number(c.credits),
+          semester: c.semester,
+          programmeId: c.programmeId,
+          programmeCode: c.programme.code,
+          departmentCode: c.programme.department.code,
+          offeringCount: c._count.offerings,
+        })),
+      };
+    });
+  }
+
+  @Post('courses')
+  @RequirePermissions('tenant:manage')
+  @ApiQuery({ name: 'tenant', required: false })
+  async createCourse(
+    @Body() dto: CreateCourseDto,
+    @CurrentActor() actor: AuthActor | undefined,
+    @Req() req: Request & { requestId?: string },
+    @Query('tenant') tenantSlug?: string,
+  ) {
+    this.assertAdmin(actor);
+    const tenant = await this.tenants.resolveActiveTenant(tenantSlug);
+    const code = dto.code.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+    if (code.length < 2) {
+      throw new BadRequestException({
+        code: 'INVALID_COURSE_CODE',
+        message: 'Course code must contain at least 2 alphanumeric characters.',
+      });
+    }
+
+    return this.prisma.withTenant(tenant.id, async (tx) => {
+      const [programme, dup] = await Promise.all([
+        tx.programme.findFirst({
+          where: { id: dto.programmeId, tenantId: tenant.id },
+          include: { department: { select: { code: true } } },
+        }),
+        tx.course.findUnique({
+          where: { tenantId_code: { tenantId: tenant.id, code } },
+          select: { id: true },
+        }),
+      ]);
+      if (!programme) {
+        throw new NotFoundException({ code: 'DEGREE_NOT_FOUND', message: 'Degree/Programme not found.' });
+      }
+      if (dup) {
+        throw new ConflictException({
+          code: 'DUPLICATE_COURSE_CODE',
+          message: `Course code "${code}" already exists in this institution.`,
+        });
+      }
+
+      const course = await tx.course.create({
+        data: {
+          tenantId: tenant.id,
+          programmeId: programme.id,
+          code,
+          title: dto.title.trim(),
+          credits: dto.credits,
+          semester: dto.semester,
+        },
+      });
+
+      let offeringId: string | null = null;
+      if (dto.createOffering !== false) {
+        let term = await tx.academicTerm.findFirst({
+          where: { tenantId: tenant.id, isCurrent: true },
+          orderBy: { startDate: 'desc' },
+        });
+        if (!term) {
+          term = await tx.academicTerm.findFirst({
+            where: { tenantId: tenant.id },
+            orderBy: { startDate: 'desc' },
+          });
+        }
+        if (!term) {
+          const year = new Date().getUTCFullYear();
+          const ay = await tx.academicYear.upsert({
+            where: { tenantId_label: { tenantId: tenant.id, label: `${year}-${String(year + 1).slice(-2)}` } },
+            update: {},
+            create: {
+              tenantId: tenant.id,
+              label: `${year}-${String(year + 1).slice(-2)}`,
+              startDate: new Date(`${year}-07-01T00:00:00.000Z`),
+              endDate: new Date(`${year + 1}-06-30T00:00:00.000Z`),
+              isCurrent: true,
+            },
+          });
+          term = await tx.academicTerm.create({
+            data: {
+              tenantId: tenant.id,
+              academicYearId: ay.id,
+              code: `TERM-${year}-1`,
+              name: `Term 1 (${ay.label})`,
+              startDate: new Date(`${year}-07-01T00:00:00.000Z`),
+              endDate: new Date(`${year}-12-31T00:00:00.000Z`),
+              isCurrent: true,
+            },
+          });
+        }
+
+        const sectionCode = (dto.sectionCode?.trim().toUpperCase() || 'A').replace(/[^A-Z0-9_-]/g, '') || 'A';
+        const section = await tx.section.upsert({
+          where: { tenantId_code: { tenantId: tenant.id, code: sectionCode } },
+          update: {},
+          create: { tenantId: tenant.id, code: sectionCode, capacity: 60 },
+        });
+
+        const offering = await tx.courseOffering.create({
+          data: {
+            tenantId: tenant.id,
+            courseId: course.id,
+            termId: term.id,
+            sectionId: section.id,
+            capacity: section.capacity,
+          },
+          select: { id: true },
+        });
+        offeringId = offering.id;
+      }
+
+      await this.audit.record(tx, {
+        tenantId: tenant.id,
+        actorId: actor?.userId,
+        action: 'COURSE_CREATED',
+        entityType: 'Course',
+        entityId: course.id,
+        metadata: { code: course.code, title: course.title, programmeCode: programme.code, offeringId },
+        requestId: req.requestId,
+      });
+
+      return {
+        id: course.id,
+        code: course.code,
+        title: course.title,
+        credits: Number(course.credits),
+        semester: course.semester,
+        programmeId: course.programmeId,
+        programmeCode: programme.code,
+        departmentCode: programme.department.code,
+        offeringCount: offeringId ? 1 : 0,
+        offeringId,
+      };
+    });
+  }
+
+  @Delete('courses/:id')
+  @RequirePermissions('tenant:manage')
+  @ApiQuery({ name: 'tenant', required: false })
+  async deleteCourse(
+    @Param('id') id: string,
+    @CurrentActor() actor: AuthActor | undefined,
+    @Req() req: Request & { requestId?: string },
+    @Query('tenant') tenantSlug?: string,
+  ) {
+    this.assertAdmin(actor);
+    const tenant = await this.tenants.resolveActiveTenant(tenantSlug);
+    return this.prisma.withTenant(tenant.id, async (tx) => {
+      const course = await tx.course.findFirst({
+        where: { id, tenantId: tenant.id },
+        include: {
+          offerings: {
+            include: { _count: { select: { attendanceSessions: true, exams: true } } },
+          },
+        },
+      });
+      if (!course) {
+        throw new NotFoundException({ code: 'COURSE_NOT_FOUND', message: 'Course not found.' });
+      }
+      const hasRecords = course.offerings.some(
+        (o) => o._count.attendanceSessions > 0 || o._count.exams > 0,
+      );
+      if (hasRecords) {
+        throw new ConflictException({
+          code: 'COURSE_IN_USE',
+          message: 'Cannot delete a course that already has attendance sessions or exams.',
+        });
+      }
+      if (course.offerings.length > 0) {
+        await tx.courseOffering.deleteMany({
+          where: { tenantId: tenant.id, courseId: course.id },
+        });
+      }
+      await tx.course.delete({ where: { id: course.id } });
+      await this.audit.record(tx, {
+        tenantId: tenant.id,
+        actorId: actor?.userId,
+        action: 'COURSE_DELETED',
+        entityType: 'Course',
+        entityId: course.id,
+        metadata: { code: course.code },
+        requestId: req.requestId,
+      });
+      return { id: course.id, deleted: true };
     });
   }
 

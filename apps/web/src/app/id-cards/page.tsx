@@ -6,12 +6,16 @@ import { AppShell } from '@/components/AppShell';
 import { Button } from '@/components/Button';
 import { IdCardMatrix } from '@/components/IdCardMatrix';
 import {
+  bulkPublishIdCardsApi,
   fetchIdCards,
   fetchStaff,
   fetchStudents,
+  fetchUnpublishedIdCardsSummary,
   issueIdCardApi,
   revokeIdCardApi,
+  type BulkPublishIdCardsResult,
   type IdCardView,
+  type UnpublishedIdCardsSummary,
 } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 
@@ -197,13 +201,21 @@ export default function IdCardsPage() {
 
   const [institutionName, setInstitutionName] = useState('CKMOS University');
   const [cards, setCards] = useState<IdCardView[]>([]);
+  const [totalIssued, setTotalIssued] = useState(0);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [holderFilter, setHolderFilter] = useState('ALL');
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [acting, setActing] = useState(false);
+  const [bulkActing, setBulkActing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  // Admin bulk publish unpublished ID cards state
+  const [unpublished, setUnpublished] = useState<UnpublishedIdCardsSummary | null>(null);
+  const [bulkRole, setBulkRole] = useState<'ALL' | 'STUDENT' | 'FACULTY' | 'HOD'>('ALL');
+  const [bulkDept, setBulkDept] = useState('ALL');
+  const [bulkPreview, setBulkPreview] = useState<BulkPublishIdCardsResult | null>(null);
 
   // Admin quick reissue picker
   const [issueType, setIssueType] = useState<'STUDENT' | 'FACULTY' | 'HOD'>('STUDENT');
@@ -218,6 +230,7 @@ export default function IdCardsPage() {
     if (res.ok) {
       setInstitutionName(res.institutionName);
       setCards(res.data);
+      setTotalIssued(res.totalCount);
       setSelectedId((prev) =>
         prev && res.data.some((c) => c.id === prev) ? prev : res.data[0]?.id ?? null,
       );
@@ -225,9 +238,21 @@ export default function IdCardsPage() {
     setLoading(false);
   }, [holderFilter, query]);
 
+  const loadUnpublished = useCallback(async () => {
+    if (!isAdmin) return;
+    const res = await fetchUnpublishedIdCardsSummary('ALL');
+    if (res.ok) {
+      setUnpublished(res.data);
+    }
+  }, [isAdmin]);
+
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    void loadUnpublished();
+  }, [loadUnpublished]);
 
   useEffect(() => {
     if (!isAdmin) return;
@@ -267,9 +292,44 @@ export default function IdCardsPage() {
     setActing(false);
     if (res.ok) {
       setNotice(`Issued ID Card ${res.data.cardNumber} for ${res.data.holderName} (${res.data.holderCode}).`);
-      await load();
+      await Promise.all([load(), loadUnpublished()]);
       setSelectedId(res.data.id);
     } else setError(res.error);
+  }
+
+  async function handleBulkPublish(dryRun: boolean) {
+    setBulkActing(true);
+    setError(null);
+    setNotice(null);
+    const res = await bulkPublishIdCardsApi({
+      holderType: bulkRole,
+      departmentCode: bulkDept,
+      dryRun,
+    });
+    setBulkActing(false);
+    if (!res.ok) {
+      setError(res.error);
+      return;
+    }
+    if (dryRun) {
+      setBulkPreview(res.data);
+      setNotice(
+        res.data.eligibleCount === 0
+          ? 'No unpublished ID cards match this filter.'
+          : `Preview ready: ${res.data.eligibleCount} active holder(s) do not have a published ID card yet (${res.data.byRole.students} students, ${res.data.byRole.faculty} faculty, ${res.data.byRole.hods} HODs).`,
+      );
+      return;
+    }
+    setBulkPreview(null);
+    setNotice(
+      res.data.publishedCount === 0
+        ? 'All matching active holders already have an active published ID card.'
+        : `Published ${res.data.publishedCount} new ID card(s) (${res.data.byRole.students} students, ${res.data.byRole.faculty} faculty, ${res.data.byRole.hods} HODs).`,
+    );
+    await Promise.all([load(), loadUnpublished()]);
+    if (res.data.sampleCards[0]) {
+      setSelectedId(res.data.sampleCards[0].id);
+    }
   }
 
   async function handleRevoke(id: string) {
@@ -280,9 +340,23 @@ export default function IdCardsPage() {
     setActing(false);
     if (res.ok) {
       setNotice('ID card revoked.');
-      await load();
+      await Promise.all([load(), loadUnpublished()]);
     } else setError(res.error);
   }
+
+  const bulkScopeBucket =
+    bulkDept === 'ALL'
+      ? unpublished
+      : unpublished?.departments.find((d) => d.code.toUpperCase() === bulkDept.toUpperCase()) ?? null;
+  const bulkTargetCount = !bulkScopeBucket
+    ? 0
+    : bulkRole === 'STUDENT'
+      ? bulkScopeBucket.students
+      : bulkRole === 'FACULTY'
+        ? bulkScopeBucket.faculty
+        : bulkRole === 'HOD'
+          ? bulkScopeBucket.hods
+          : bulkScopeBucket.total;
 
   return (
     <AppShell>
@@ -326,7 +400,110 @@ export default function IdCardsPage() {
 
         {isAdmin && (
           <section className="ck-card ck-card-compact ck-no-print" style={{ marginBottom: 16 }}>
-            <div className="ck-label">Issue / Reissue ID Card</div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+              <div>
+                <div className="ck-label">Bulk Publish Unpublished ID Cards</div>
+                <p className="ck-card-context" style={{ margin: '4px 0 0', fontSize: '0.82rem' }}>
+                  Automatically finds active Students, Faculty, and HODs who do <strong>not</strong> have an active ID card yet and publishes sequential cards only for them.
+                </p>
+              </div>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                <span className={unpublished && unpublished.total > 0 ? 'ck-badge ck-badge-yellow' : 'ck-badge ck-badge-mint'}>
+                  {unpublished ? `${unpublished.total} unpublished` : 'Checking…'}
+                </span>
+                {unpublished && (
+                  <>
+                    <span className="ck-badge">STU: {unpublished.students}</span>
+                    <span className="ck-badge">FAC: {unpublished.faculty}</span>
+                    <span className="ck-badge">HOD: {unpublished.hods}</span>
+                  </>
+                )}
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+              <select
+                className="ck-select"
+                aria-label="Filter role for bulk publish"
+                value={bulkRole}
+                onChange={(e) => {
+                  setBulkRole(e.target.value as 'ALL' | 'STUDENT' | 'FACULTY' | 'HOD');
+                  setBulkPreview(null);
+                }}
+              >
+                <option value="ALL">All unpublished ({bulkScopeBucket?.total ?? 0})</option>
+                <option value="STUDENT">Students only ({bulkScopeBucket?.students ?? 0})</option>
+                <option value="FACULTY">Faculty only ({bulkScopeBucket?.faculty ?? 0})</option>
+                <option value="HOD">HODs only ({bulkScopeBucket?.hods ?? 0})</option>
+              </select>
+
+              <select
+                className="ck-select"
+                aria-label="Filter department for bulk publish"
+                value={bulkDept}
+                onChange={(e) => {
+                  setBulkDept(e.target.value);
+                  setBulkPreview(null);
+                }}
+              >
+                <option value="ALL">All departments</option>
+                {unpublished?.departments.map((d) => (
+                  <option key={d.code} value={d.code}>
+                    {d.code} — {d.total} unpublished
+                  </option>
+                ))}
+              </select>
+
+              <Button
+                variant="secondary"
+                disabled={bulkActing || bulkTargetCount === 0}
+                onClick={() => void handleBulkPublish(true)}
+              >
+                Preview (Dry Run)
+              </Button>
+              <Button
+                variant="primary"
+                disabled={bulkActing || bulkTargetCount === 0}
+                onClick={() => void handleBulkPublish(false)}
+              >
+                {bulkActing
+                  ? 'Publishing…'
+                  : bulkTargetCount === 0
+                    ? 'All Published'
+                    : `Publish ${bulkTargetCount} Missing ID Card${bulkTargetCount === 1 ? '' : 's'}`}
+              </Button>
+            </div>
+
+            {bulkPreview && bulkPreview.sampleHolders.length > 0 && (
+              <div
+                style={{
+                  border: 'var(--border)',
+                  borderRadius: 'var(--radius-md)',
+                  padding: 12,
+                  background: 'var(--ivory)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 6,
+                }}
+              >
+                <div className="ck-label" style={{ fontSize: '0.62rem' }}>
+                  Dry-Run Sample (showing {bulkPreview.sampleHolders.length} of {bulkPreview.eligibleCount} unpublished)
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 6 }}>
+                  {bulkPreview.sampleHolders.map((h) => (
+                    <div key={`${h.holderType}-${h.holderCode}`} className="ck-mono-id" style={{ fontSize: '0.72rem' }}>
+                      <strong>{h.holderName}</strong> · {h.holderCode} ({h.holderType}, {h.departmentCode})
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </section>
+        )}
+
+        {isAdmin && (
+          <section className="ck-card ck-card-compact ck-no-print" style={{ marginBottom: 16 }}>
+            <div className="ck-label">Issue / Reissue Single ID Card</div>
             <form
               onSubmit={(e) => void handleIssue(e)}
               style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}
@@ -375,7 +552,9 @@ export default function IdCardsPage() {
         >
           <section className="ck-card ck-card-compact ck-no-print">
             <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-              <div className="ck-label">Issued Cards ({cards.length})</div>
+              <div className="ck-label">
+                Issued Cards ({totalIssued > cards.length ? `${cards.length} of ${totalIssued}` : totalIssued})
+              </div>
               {isAdmin && (
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                   <select className="ck-select" value={holderFilter} onChange={(e) => setHolderFilter(e.target.value)}>
