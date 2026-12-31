@@ -9,6 +9,7 @@ import '@fontsource/ibm-plex-mono/600.css';
 import '@ckmos/design-tokens/styles/tokens.css';
 import './globals.css';
 import { AuthProvider } from '@/lib/auth';
+import { FeedbackProvider } from '@/components/FeedbackProvider';
 
 export const metadata: Metadata = {
   title: 'CKMOS — University ERP',
@@ -23,7 +24,9 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body>
-        <AuthProvider>{children}</AuthProvider>
+        <AuthProvider>
+          <FeedbackProvider>{children}</FeedbackProvider>
+        </AuthProvider>
       </body>
     </html>
   );

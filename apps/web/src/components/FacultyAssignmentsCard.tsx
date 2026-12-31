@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import type { CourseOfferingDto, StaffProfileDto } from '@ckmos/shared-types';
 import { Button } from '@/components/Button';
+import { useFeedback } from '@/components/FeedbackProvider';
 import {
   createFacultyAssignmentApi,
   fetchFacultyAssignments,
@@ -18,6 +19,7 @@ interface Props {
 }
 
 export function FacultyAssignmentsCard({ canManage, staff, offerings, onChanged }: Props) {
+  const { confirm } = useFeedback();
   const [items, setItems] = useState<FacultyAssignmentView[]>([]);
   const [staffId, setStaffId] = useState('');
   const [offeringId, setOfferingId] = useState('');
@@ -57,6 +59,17 @@ export function FacultyAssignmentsCard({ canManage, staff, offerings, onChanged 
   }
 
   async function handleRemove(id: string) {
+    const assignment = items.find((i) => i.id === id);
+    const confirmed = await confirm({
+      eyebrow: 'Faculty · Remove Assignment',
+      title: assignment ? `Unassign ${assignment.courseCode}?` : 'Remove assignment?',
+      detail: assignment ? `${assignment.staffName} · ${assignment.courseCode} (${assignment.sectionCode})` : undefined,
+      message: 'This faculty member will no longer have direct access to manage attendance or marks for this offering.',
+      confirmLabel: 'Remove assignment',
+      cancelLabel: 'Keep assignment',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
     setError(null);
     setNotice(null);
     const res = await removeFacultyAssignmentApi(id);

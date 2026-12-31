@@ -13,6 +13,7 @@ import type {
 import { AppShell } from '@/components/AppShell';
 import { Button } from '@/components/Button';
 import { FacultyAssignmentsCard } from '@/components/FacultyAssignmentsCard';
+import { useFeedback } from '@/components/FeedbackProvider';
 import { StatCard } from '@/components/StatCard';
 import { TimetableGeneratorCard } from '@/components/TimetableGeneratorCard';
 import {
@@ -41,6 +42,7 @@ const DAY_LABELS: Record<number, string> = {
 
 export default function FacultyPage() {
   const { session } = useAuth();
+  const { confirm } = useFeedback();
   const isAdmin = session?.portal === 'admin';
   const isSuperAdmin = Boolean(isAdmin && session?.user.roles?.includes('SUPER_ADMIN'));
   const isHod =
@@ -161,9 +163,15 @@ export default function FacultyPage() {
 
   async function handleDeleteStaff(member: StaffProfileDto) {
     if (!isSuperAdmin) return;
-    const confirmed = window.confirm(
-      `Delete faculty member "${member.fullName}" (${member.employeeCode})? Their active ID card will be revoked and subject assignments removed.`,
-    );
+    const confirmed = await confirm({
+      eyebrow: 'Admin · Delete Faculty',
+      title: `Delete ${member.fullName}?`,
+      detail: `${member.employeeCode} · ${member.departmentCode}`,
+      message: 'This will permanently remove the faculty profile, revoke any active ID card, and remove subject assignments. Linked payroll slips will safely block deletion.',
+      confirmLabel: 'Delete faculty',
+      cancelLabel: 'Keep faculty',
+      tone: 'danger',
+    });
     if (!confirmed) return;
 
     setDeletingStaffId(member.id);
@@ -209,6 +217,21 @@ export default function FacultyPage() {
   }
 
   async function handleDeleteTimetableSlot(id: string) {
+    const slot = timetable.find((s) => s.id === id);
+    const confirmed = await confirm({
+      eyebrow: 'Timetable · Remove Slot',
+      title: slot ? `Remove ${slot.courseCode} slot?` : 'Remove timetable slot?',
+      detail: slot
+        ? `${DAY_LABELS[slot.dayOfWeek] ?? slot.dayOfWeek} · ${slot.startTime}–${slot.endTime} · Room ${slot.room}`
+        : undefined,
+      message: slot
+        ? `${slot.facultyName} will be freed up from Room ${slot.room} during this period.`
+        : 'This scheduled class slot will be removed from the weekly timetable.',
+      confirmLabel: 'Remove slot',
+      cancelLabel: 'Keep slot',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
     setSavingSlot(true);
     setError(null);
     setFeedback(null);

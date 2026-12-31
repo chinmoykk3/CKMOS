@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { AppShell } from '@/components/AppShell';
 import { Button } from '@/components/Button';
+import { useFeedback } from '@/components/FeedbackProvider';
 import {
   deleteCourseApi,
   deleteDegreeApi,
@@ -41,6 +42,7 @@ interface SimpleStaffOption {
 }
 
 export default function DepartmentsPage() {
+  const { confirm } = useFeedback();
   const [campuses, setCampuses] = useState<CampusView[]>([]);
   const [departments, setDepartments] = useState<DepartmentAdminView[]>([]);
   const [degrees, setDegrees] = useState<DegreeAdminView[]>([]);
@@ -173,6 +175,16 @@ export default function DepartmentsPage() {
   }
 
   async function handleDeleteDegree(id: string, code: string) {
+    const confirmed = await confirm({
+      eyebrow: 'Admin · Delete Degree',
+      title: `Remove degree ${code}?`,
+      detail: code,
+      message: 'Unused degrees can be safely removed. Degrees linked to students or courses are automatically protected.',
+      confirmLabel: 'Remove degree',
+      cancelLabel: 'Keep degree',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
     setSaving(true);
     setError(null);
     setNotice(null);
@@ -209,6 +221,16 @@ export default function DepartmentsPage() {
   }
 
   async function handleDeleteCourse(id: string, code: string) {
+    const confirmed = await confirm({
+      eyebrow: 'Admin · Delete Subject',
+      title: `Remove subject ${code}?`,
+      detail: code,
+      message: 'Unused subjects can be safely removed. Subjects with attendance sessions or exams are automatically protected.',
+      confirmLabel: 'Remove subject',
+      cancelLabel: 'Keep subject',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
     setSaving(true);
     setError(null);
     setNotice(null);

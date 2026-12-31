@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { AppShell } from '@/components/AppShell';
 import { Button } from '@/components/Button';
+import { useFeedback } from '@/components/FeedbackProvider';
 import {
   deleteKnowledgeSourceApi,
   fetchKnowledgeSources,
@@ -29,6 +30,7 @@ const SAMPLE_PROMPTS = [
 
 export default function AssistantPage() {
   const { session } = useAuth();
+  const { confirm, toast } = useFeedback();
   const isAdmin = session?.portal === 'admin';
 
   const [question, setQuestion] = useState('');
@@ -109,8 +111,24 @@ export default function AssistantPage() {
   }
 
   async function handleDelete(id: string) {
+    const source = sources.find((s) => s.id === id);
+    const confirmed = await confirm({
+      eyebrow: 'Knowledge Base · Delete Source',
+      title: source ? `Delete "${source.title}"?` : 'Delete knowledge source?',
+      detail: source?.category,
+      message: 'This document and its indexed chunks will be removed from the assistant search index.',
+      confirmLabel: 'Delete source',
+      cancelLabel: 'Keep source',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
     const res = await deleteKnowledgeSourceApi(id);
     if (res.ok) {
+      toast(
+        source ? `Removed "${source.title}" from the knowledge base.` : 'Knowledge source removed.',
+        'success',
+        'Source deleted',
+      );
       await loadSources();
     } else {
       setError(res.error);

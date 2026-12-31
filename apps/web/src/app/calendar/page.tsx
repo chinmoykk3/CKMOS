@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AppShell } from '@/components/AppShell';
 import { Button } from '@/components/Button';
+import { useFeedback } from '@/components/FeedbackProvider';
 import { fetchEvents, postEventJson, type CampusEventView } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 
@@ -24,6 +25,7 @@ function typeBadge(t: string): string {
 
 export default function CalendarPage() {
   const { session } = useAuth();
+  const { confirm } = useFeedback();
   const isAdmin = session?.portal === 'admin';
   const isHod = session?.portal === 'faculty' && Boolean(session.user.isHod || session.user.roles?.includes('HOD'));
   const canCreate = isAdmin || isHod;
@@ -88,6 +90,17 @@ export default function CalendarPage() {
   }
 
   async function handleDelete(id: string) {
+    const eventItem = events.find((e) => e.id === id);
+    const confirmed = await confirm({
+      eyebrow: 'Calendar · Remove Event',
+      title: eventItem ? `Remove "${eventItem.title}"?` : 'Remove this event?',
+      detail: eventItem ? `${eventItem.eventType} · ${eventItem.startDate.slice(0, 10)}` : undefined,
+      message: 'This event will be removed from the campus calendar for students and faculty.',
+      confirmLabel: 'Remove event',
+      cancelLabel: 'Keep event',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
     setSaving(true);
     setError(null);
     const res = await postEventJson(`/${encodeURIComponent(id)}`, {}, 'DELETE');

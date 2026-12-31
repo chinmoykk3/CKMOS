@@ -10,6 +10,7 @@ import type {
 } from '@ckmos/shared-types';
 import { AppShell } from '@/components/AppShell';
 import { Button } from '@/components/Button';
+import { useFeedback } from '@/components/FeedbackProvider';
 import {
   bulkImportStudentsApi,
   createStudentApi,
@@ -30,6 +31,7 @@ const SAMPLE_CSV = [
 
 export default function StudentsPage() {
   const { session } = useAuth();
+  const { confirm } = useFeedback();
   const isAdmin = session?.portal === 'admin';
   const isSuperAdmin = Boolean(isAdmin && session?.user.roles?.includes('SUPER_ADMIN'));
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -156,9 +158,15 @@ export default function StudentsPage() {
 
   async function handleDeleteStudent(student: StudentSummaryDto) {
     if (!isSuperAdmin) return;
-    const confirmed = window.confirm(
-      `Delete student "${student.fullName}" (${student.registrationNumber})? Their active ID card will be revoked.`,
-    );
+    const confirmed = await confirm({
+      eyebrow: 'Admin · Delete Student',
+      title: `Delete ${student.fullName}?`,
+      detail: `${student.registrationNumber} · ${student.departmentCode} · ${student.programmeCode}`,
+      message: 'This will permanently remove the student record and revoke any active student ID card. Linked fee or academic records will safely block deletion.',
+      confirmLabel: 'Delete student',
+      cancelLabel: 'Keep student',
+      tone: 'danger',
+    });
     if (!confirmed) return;
 
     setDeletingId(student.id);

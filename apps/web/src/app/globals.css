@@ -605,3 +605,465 @@ a {
     print-color-adjust: exact !important;
   }
 }
+
+/* ---- Theme-based Popups (Toasts & Confirm Modals) ---- */
+@keyframes ck-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes ck-toast-out {
+  from {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateX(28px) scale(0.96);
+  }
+}
+
+@keyframes ck-toast-bump {
+  0%, 100% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.022);
+  }
+}
+
+@keyframes ck-toast-shrink {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes ck-dot-pulse {
+  0%, 80%, 100% {
+    opacity: 0.25;
+    transform: scale(0.8);
+  }
+  40% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes ck-modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.ck-toast-stack {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 1200;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(410px, calc(100vw - 28px));
+  pointer-events: none;
+}
+
+.ck-toast-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  pointer-events: auto;
+}
+
+.ck-toast-clear-btn {
+  border: 1px solid var(--ink);
+  background: var(--ivory);
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+  box-shadow: 0 2px 0 var(--ink);
+}
+
+.ck-toast-clear-btn:hover {
+  background: var(--ink);
+  color: var(--white);
+}
+
+.ck-toast {
+  position: relative;
+  overflow: hidden;
+  pointer-events: auto;
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) 24px;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 14px 14px 16px;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--ink);
+  box-shadow: 0 4px 0 var(--ink), 0 14px 28px rgb(23 25 24 / 0.14);
+  background: var(--white);
+  color: var(--ink);
+  animation: ck-toast-in 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+  touch-action: pan-y;
+}
+
+.ck-toast[data-bump] {
+  animation: ck-toast-bump 0.22s ease;
+}
+
+.ck-toast-closing {
+  animation: ck-toast-out 0.19s ease forwards;
+  pointer-events: none;
+}
+
+.ck-toast-success {
+  background: var(--mint);
+}
+
+.ck-toast-error {
+  background: var(--yellow);
+}
+
+.ck-toast-warning {
+  background: var(--ivory);
+  border-left: 5px solid var(--amber);
+}
+
+.ck-toast-info,
+.ck-toast-loading {
+  background: var(--ink);
+  color: var(--white);
+  box-shadow: 0 4px 0 var(--grey), 0 14px 28px rgb(23 25 24 / 0.2);
+}
+
+.ck-toast-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border: 1.5px solid currentColor;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.ck-toast-success .ck-toast-icon {
+  background: var(--green);
+  border-color: var(--ink);
+  color: var(--white);
+}
+
+.ck-toast-error .ck-toast-icon {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--yellow);
+}
+
+.ck-toast-warning .ck-toast-icon {
+  background: var(--amber);
+  border-color: var(--ink);
+  color: var(--white);
+}
+
+.ck-toast-info .ck-toast-icon,
+.ck-toast-loading .ck-toast-icon {
+  background: var(--mint);
+  border-color: var(--mint);
+  color: var(--ink);
+}
+
+.ck-toast-loader {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.ck-toast-loader span {
+  width: 4px;
+  height: 4px;
+  border-radius: 999px;
+  background: currentColor;
+  animation: ck-dot-pulse 1.1s infinite ease-in-out both;
+}
+
+.ck-toast-loader span:nth-child(2) {
+  animation-delay: 0.16s;
+}
+
+.ck-toast-loader span:nth-child(3) {
+  animation-delay: 0.32s;
+}
+
+.ck-toast-body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ck-toast-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.ck-toast-count {
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  font-weight: 600;
+  line-height: 1;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--white);
+}
+
+.ck-toast-info .ck-toast-count,
+.ck-toast-loading .ck-toast-count {
+  background: var(--mint);
+  color: var(--ink);
+}
+
+.ck-toast-msg {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.ck-toast-detail {
+  display: inline-flex;
+  align-self: flex-start;
+  font-size: 0.72rem;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid currentColor;
+  opacity: 0.82;
+}
+
+.ck-toast-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  flex-wrap: wrap;
+}
+
+.ck-toast-action-btn,
+.ck-toast-copy-btn {
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  cursor: pointer;
+  background: transparent;
+  color: inherit;
+}
+
+.ck-toast-action-btn {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--white);
+}
+
+.ck-toast-info .ck-toast-action-btn,
+.ck-toast-loading .ck-toast-action-btn {
+  background: var(--mint);
+  border-color: var(--mint);
+  color: var(--ink);
+}
+
+.ck-toast-action-btn:hover,
+.ck-toast-copy-btn:hover {
+  opacity: 0.82;
+}
+
+.ck-toast-close {
+  border: 1px solid currentColor;
+  background: transparent;
+  color: inherit;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 0.95rem;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  opacity: 0.72;
+}
+
+.ck-toast-close:hover {
+  opacity: 1;
+}
+
+.ck-toast-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: currentColor;
+  opacity: 0.3;
+  transform-origin: left center;
+  animation-name: ck-toast-shrink;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+.ck-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1300;
+  background: rgb(23 25 24 / 0.5);
+  backdrop-filter: blur(4px);
+  display: grid;
+  place-items: center;
+  padding: 20px;
+}
+
+.ck-modal {
+  width: min(470px, 100%);
+  background: var(--ivory);
+  color: var(--ink);
+  border: 1.5px solid var(--ink);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 6px 0 var(--ink), 0 24px 48px rgb(23 25 24 / 0.24);
+  padding: 24px 26px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  animation: ck-modal-in 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ck-modal-danger {
+  background: var(--white);
+  border-top: 6px solid var(--yellow);
+}
+
+.ck-modal-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.ck-modal-head-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.ck-modal-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  background: var(--mint);
+  border: 1.5px solid var(--ink);
+  color: var(--ink);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.ck-modal-icon-danger {
+  background: var(--yellow);
+  color: var(--ink);
+}
+
+.ck-modal-title {
+  margin: 0;
+  font-family: var(--font-head);
+  font-size: 1.35rem;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+}
+
+.ck-modal-detail {
+  align-self: flex-start;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--ink);
+  background: var(--ivory);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.ck-modal-message {
+  margin: 0;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  opacity: 0.86;
+}
+
+.ck-modal-match-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ck-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 4px;
+  flex-wrap: wrap;
+}
+
+.ck-btn-danger {
+  background: var(--yellow);
+  color: var(--ink);
+  border: 1.5px solid var(--ink);
+}
+
+.ck-btn-danger:hover:not(:disabled) {
+  background: var(--ink);
+  color: var(--yellow);
+}
+
+.ck-btn-danger:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+@media (max-width: 640px) {
+  .ck-toast-stack {
+    right: 14px;
+    left: 14px;
+    bottom: 74px;
+    width: auto;
+  }
+}
+
+@media print {
+  .ck-toast-stack,
+  .ck-modal-backdrop {
+    display: none !important;
+  }
+}

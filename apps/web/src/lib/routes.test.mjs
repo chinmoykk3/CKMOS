@@ -61,3 +61,26 @@ test('public login and ID card verification routes exist', () => {
     assert.ok(fs.existsSync(pagePath), `Missing public route: ${pagePath}`);
   }
 });
+
+test('FeedbackProvider is mounted globally and no native browser dialogs remain', () => {
+  const layoutSrc = fs.readFileSync(path.join(appDir, 'layout.tsx'), 'utf8');
+  assert.ok(layoutSrc.includes('FeedbackProvider'), 'layout.tsx must mount FeedbackProvider');
+
+  const tsxFiles = [];
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.name.endsWith('.tsx')) tsxFiles.push(full);
+    }
+  };
+  walk(path.join(webRoot, 'src'));
+
+  for (const file of tsxFiles) {
+    const content = fs.readFileSync(file, 'utf8');
+    assert.ok(
+      !/\bwindow\.(confirm|alert|prompt)\s*\(/.test(content),
+      `Native browser dialog found in ${file}; use useFeedback() instead.`,
+    );
+  }
+});

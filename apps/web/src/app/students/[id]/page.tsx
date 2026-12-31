@@ -7,6 +7,7 @@ import { formatMinorUnits } from '@ckmos/design-tokens';
 import type { FeeInvoiceDto, StudentSummaryDto } from '@ckmos/shared-types';
 import { AppShell } from '@/components/AppShell';
 import { Button } from '@/components/Button';
+import { useFeedback } from '@/components/FeedbackProvider';
 import { StatCard } from '@/components/StatCard';
 import { deleteStudentApi, fetchInvoices, fetchStudentById } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -15,6 +16,7 @@ export default function StudentProfilePage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
   const { session } = useAuth();
+  const { confirm, toast } = useFeedback();
   const isSuperAdmin = Boolean(
     session?.portal === 'admin' && session?.user.roles?.includes('SUPER_ADMIN'),
   );
@@ -28,9 +30,15 @@ export default function StudentProfilePage() {
 
   async function handleDelete() {
     if (!student || !isSuperAdmin) return;
-    const confirmed = window.confirm(
-      `Delete student "${student.fullName}" (${student.registrationNumber})? Their active ID card will be revoked.`,
-    );
+    const confirmed = await confirm({
+      eyebrow: 'Admin · Delete Student',
+      title: `Delete ${student.fullName}?`,
+      detail: `${student.registrationNumber} · ${student.departmentCode} · ${student.programmeCode}`,
+      message: 'This will permanently remove the student record and revoke any active student ID card. Linked fee or academic records will safely block deletion.',
+      confirmLabel: 'Delete student',
+      cancelLabel: 'Keep student',
+      tone: 'danger',
+    });
     if (!confirmed) return;
 
     setDeleting(true);
@@ -38,6 +46,15 @@ export default function StudentProfilePage() {
     const res = await deleteStudentApi(student.id);
     setDeleting(false);
     if (res.ok) {
+      const revokedSuffix =
+        res.data.revokedIdCards > 0
+          ? ` Revoked ${res.data.revokedIdCards} active ID card(s).`
+          : '';
+      toast(
+        `Deleted student "${res.data.fullName}" (${res.data.registrationNumber}).${revokedSuffix}`,
+        'success',
+        'Student deleted',
+      );
       router.push('/students');
     } else {
       setError(res.error);
