@@ -10,15 +10,22 @@ import {
 } from 'react-native';
 import { AlertsScreen } from './src/screens/AlertsScreen';
 import { AssistantScreen } from './src/screens/AssistantScreen';
+import { CampusScreen } from './src/screens/CampusScreen';
 import { HomeScreen } from './src/screens/HomeScreen';
 import { LoginScreen } from './src/screens/LoginScreen';
 import { TimetableScreen } from './src/screens/TimetableScreen';
 import { clearSession, loadSession, saveSession, type MobileSession } from './src/storage';
 import { COLORS } from './src/theme';
 
-type Tab = 'Home' | 'Timetable' | 'Alerts' | 'Ask' | 'Profile';
+type Tab = 'Home' | 'Campus' | 'Timetable' | 'Alerts' | 'Ask' | 'Profile';
 
-const TABS: Tab[] = ['Home', 'Timetable', 'Alerts', 'Ask', 'Profile'];
+const BOTTOM_TABS: Array<{ key: Tab; label: string }> = [
+  { key: 'Home', label: 'Home' },
+  { key: 'Campus', label: 'Campus' },
+  { key: 'Timetable', label: 'Classes' },
+  { key: 'Alerts', label: 'Alerts' },
+  { key: 'Ask', label: 'Ask' },
+];
 const DEFAULT_API_BASE_URL = 'http://localhost:4000/api/v1';
 
 export default function App() {
@@ -84,14 +91,22 @@ export default function App() {
       <View style={styles.header}>
         <View style={styles.headerRow}>
           <Text style={styles.label}>CKMOS MOBILE · {tab.toUpperCase()}</Text>
-          <View style={[styles.rolePill, { backgroundColor: roleBadgeBg }]}>
-            <Text style={styles.rolePillText}>{roleLabel}</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <TouchableOpacity
+              onPress={() => setTab('Profile')}
+              style={[styles.rolePill, { backgroundColor: roleBadgeBg }]}
+              accessibilityRole="button"
+              accessibilityLabel="Open profile"
+            >
+              <Text style={styles.rolePillText}>{roleLabel} · ME</Text>
+            </TouchableOpacity>
           </View>
         </View>
       </View>
 
       <View style={styles.screenArea}>
         {tab === 'Home' && <HomeScreen session={session} />}
+        {tab === 'Campus' && <CampusScreen session={session} />}
         {tab === 'Timetable' && <TimetableScreen session={session} />}
         {tab === 'Alerts' && <AlertsScreen session={session} />}
         {tab === 'Ask' && <AssistantScreen session={session} />}
@@ -160,18 +175,18 @@ export default function App() {
       </View>
 
       <View style={styles.tabBar}>
-        {TABS.map((item) => {
-          const active = tab === item;
+        {BOTTOM_TABS.map((item) => {
+          const active = tab === item.key;
           return (
             <TouchableOpacity
-              key={item}
-              onPress={() => setTab(item)}
+              key={item.key}
+              onPress={() => setTab(item.key)}
               style={[styles.tabBtn, active && styles.tabBtnActive]}
               accessibilityRole="tab"
               accessibilityState={{ selected: active }}
             >
               <Text style={[styles.tabText, active && { color: COLORS.white }]}>
-                {item}
+                {item.label}
               </Text>
             </TouchableOpacity>
           );

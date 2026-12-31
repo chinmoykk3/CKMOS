@@ -230,3 +230,121 @@ export function queryAssistant(session: MobileSession, question: string) {
     body: JSON.stringify({ question }),
   });
 }
+
+export interface MobileIdCard {
+  id: string;
+  cardNumber: string;
+  holderType: 'STUDENT' | 'FACULTY' | 'HOD' | 'ADMIN';
+  holderCode: string;
+  holderName: string;
+  departmentCode: string;
+  designationOrProgramme: string;
+  status: string;
+  validUntil: string;
+}
+
+export interface MobileLmsAssignment {
+  id: string;
+  courseCode: string;
+  sectionCode: string;
+  title: string;
+  dueDate: string;
+  maxMarks: number;
+  submissionCount: number;
+}
+
+export interface MobileCampusEvent {
+  id: string;
+  title: string;
+  eventType: string;
+  location: string;
+  startDate: string;
+  endDate: string;
+  rsvpCount: number;
+  capacity: number | null;
+  myRsvp: boolean;
+}
+
+export interface MobileLibraryLoan {
+  id: string;
+  bookTitle: string;
+  dueDate: string;
+  status: string;
+  overdueDays: number;
+  displayFine: string;
+}
+
+export interface MobileGrievance {
+  id: string;
+  ticketNo: string;
+  category: string;
+  subject: string;
+  status: string;
+}
+
+export interface MobilePlacementDrive {
+  id: string;
+  driveCode: string;
+  companyName: string;
+  roleTitle: string;
+  displayPackage: string;
+  driveDate: string;
+  status: string;
+}
+
+export function fetchMyIdCards(session: MobileSession) {
+  return callApi<{ institutionName: string; data: MobileIdCard[] }>(
+    session.apiBaseUrl,
+    '/id-cards',
+    session.token,
+  );
+}
+
+export function fetchCourseworkAssignments(session: MobileSession) {
+  return callApi<{ data: MobileLmsAssignment[] }>(
+    session.apiBaseUrl,
+    '/assignments',
+    session.token,
+  );
+}
+
+export function fetchCampusEvents(session: MobileSession) {
+  return callApi<{ data: MobileCampusEvent[] }>(
+    session.apiBaseUrl,
+    '/events',
+    session.token,
+  );
+}
+
+export function toggleEventRsvp(session: MobileSession, id: string) {
+  return callApi<{ eventId: string; rsvped: boolean; rsvpCount: number }>(
+    session.apiBaseUrl,
+    `/events/${encodeURIComponent(id)}/rsvp`,
+    session.token,
+    { method: 'POST' },
+  );
+}
+
+export function fetchMyLibraryLoans(session: MobileSession) {
+  return callApi<{ data: MobileLibraryLoan[] }>(
+    session.apiBaseUrl,
+    '/library/loans',
+    session.token,
+  );
+}
+
+export function fetchMyGrievances(session: MobileSession) {
+  return callApi<{ data: MobileGrievance[] }>(
+    session.apiBaseUrl,
+    '/grievances',
+    session.token,
+  );
+}
+
+export function fetchPlacementDrives(session: MobileSession) {
+  return callApi<{ data: MobilePlacementDrive[] }>(
+    session.apiBaseUrl,
+    '/placements/drives',
+    session.token,
+  );
+}

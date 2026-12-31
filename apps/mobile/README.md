@@ -8,10 +8,17 @@
   - **Student:** profile summary, fee invoices formatted in integer-paise INR (`₹`), and **published-only** exam results.
   - **Faculty:** assigned subjects (`FacultyAssignment`) and recent attendance sessions.
   - **HOD:** department faculty assignments, attendance sessions, and inline **Approve / Reject** workflow approvals.
+- **`src/screens/CampusScreen.tsx`** — Pocket **Campus Hub**:
+  - **Digital ID Card** (`GET /api/v1/id-cards` with role color band, allotted ID, card number, department, validity date)
+  - **Events & Calendar** (`GET /api/v1/events` + **one-click RSVP toggle**)
+  - **LMS Assignments** (`GET /api/v1/assignments`)
+  - **Library Loans** (`GET /api/v1/library/loans`, integer-paise fines)
+  - **Placements** (`GET /api/v1/placements/drives`)
+  - **My Grievances** (`GET /api/v1/grievances`)
 - **`src/screens/TimetableScreen.tsx`** — Grouped weekly schedule (`GET /api/v1/staff/timetable`) with pull-to-refresh.
 - **`src/screens/AlertsScreen.tsx`** — In-app notices (`GET /api/v1/notifications`) with unread badge and tap-to-mark-read.
 - **`src/screens/AssistantScreen.tsx`** — Permission-filtered RAG Q&A assistant (`POST /api/v1/assistant/query`) with source citations.
-- **`App.tsx`** — 5-tab shell (`Home`, `Timetable`, `Alerts`, `Ask`, `Profile` with account scope metadata and **Sign out**).
+- **`App.tsx`** — 5-tab bottom bar (`Home`, `Campus`, `Classes`, `Alerts`, `Ask`) plus top-right **`ROLE · ME`** button opening the **Profile / Sign out** view.
 
 ## Supporting Modules
 - **`src/theme.ts`** — Editorial Tech Wrapped colors, day labels, and `BigInt` paise-to-INR Indian-grouping formatter (no floating-point money).
