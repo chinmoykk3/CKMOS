@@ -101,9 +101,9 @@ ckmos/
 - **Backend (`apps/api`, NestJS modular monolith):** REST `/api/v1`, Swagger `/api/docs`, Prometheus `/api/v1/metrics` (+ `/metrics/json`), `X-Request-Id` propagation to FastAPI, `{ rawBody: true }` for HMAC webhook verification, RS256 OIDC JWT verifier + separate HMAC-signed dev portal sessions (`admin` / `faculty` / `student`) + scrypt password hashing + global `AuthGuard` + RBAC/department/assigned-subject scoping, security headers + fixed-window rate limiter, `tenantId` + PostgreSQL **`FORCE ROW LEVEL SECURITY`** (`001_rls_and_pgvector.sql` through `014_lms_assignments.sql` via `pnpm db:sql`, **`59` forced RLS tables**), bounded cursor pagination, transactional `OutboxEvent` + immutable `AuditEvent` & `LedgerEntry`.
 - **Core & Expansion ERP modules:**
   - `institution` & `id-cards` (**Departments, Degrees/Programmes, Courses/Subjects w/ auto-offerings, & HOD creation/assignment**, atomic `IdSequence` **automatic ID allotment** for every new Student/Faculty/HOD, printable Digital ID Cards with deterministic SVG verification matrix, and public `@Public() GET /api/v1/id-cards/verify/:cardNumber`)
-  - `students` (+ optional auto-ID enrollment form + dry-run CSV bulk import up to 5,000 rows + self-only student guard)
+  - `students` (+ optional auto-ID enrollment form + dry-run CSV bulk import up to 5,000 rows + self-only student guard + **strict `SUPER_ADMIN`-only delete** with `IdCard` revocation and immutable finance/academic guards)
   - `admissions` (intake, missing-doc checklist, strict state machine, `admission.submitted` event)
-  - `staff` (+ optional auto-ID + `FacultyAssignment` subject scoping + **conflict-checked weekly timetable scheduler** + HOD-routed leave requests)
+  - `staff` (+ optional auto-ID + `FacultyAssignment` subject scoping + **conflict-checked manual & automatic weekly timetable generator** `POST /api/v1/staff/timetable/generate` + HOD-routed leave requests + **strict `SUPER_ADMIN`-only delete** with `IdCard` revocation and payroll guard)
   - `events` (**Campus Events & Academic Calendar** — holidays, exams, seminars, fests, deadlines, capacity-checked RSVPs)
   - `assignments` (**LMS Assignments & Submissions** — subject-scoped coursework, late tagging, grading & feedback)
   - `academics`, `attendance` (batch submit + rollups + 365-day heatmap query), `examinations` (grading bands + approval-gated result publish + student published-only `my-results`)
@@ -117,10 +117,10 @@ ckmos/
   - `reports` (authenticated, formula-injection-sanitized CSV exports logged to `AuditEvent`)
 - **Automation & queues:** `@ckmos/workflow-schema` (strict DAG validator + **all 6 starter templates**), **React Flow drag-and-drop editor**, safe DAG simulator, **live execution step trace viewer with admin cancel & replay**, **cron scheduler**, **BullMQ + Redis workers** (`ckmos-workflow-router` & `ckmos-webhook-dispatch` with deterministic job IDs & exponential backoff), `OutboxRouterService`, department-scoped `ApprovalRequest` inbox, AES-256-GCM **HMAC-SHA256 signed outgoing webhooks** + SSRF guard (for optional standalone n8n).
 - **AI, RAG & OCR (`apps/ai-service`, FastAPI):** private internal gateway (`X-CKMOS-Internal-Key`), `pgvector` knowledge ingestion (`KnowledgeSource` / `KnowledgeChunk`, `vector(64)` local offline embeddings) with **pre-LLM role filtering**, human-in-the-loop OCR review (`auto_rejected: false`), direct browser S3 SigV4 presigned document upload & download.
-- **Web (`apps/web`, Next.js 15 standalone, Editorial Tech Wrapped UI):** **33 routes** including `/login`, `/login/admin`, `/login/faculty`, `/login/student`, `/auth/callback` (OIDC PKCE `S256`), `/`, `/departments`, `/id-cards`, `/id-cards/verify`, `/faculty`, `/portal`, `/students`, `/students/[id]`, `/admissions`, `/attendance`, `/examinations`, `/finance`, `/grievances`, `/library`, `/campus`, `/payroll`, `/placements`, `/calendar`, `/assignments`, `/reports`, `/workflows`, `/approvals`, `/notifications`, `/assistant`, `/documents`, `/webhooks`, `/ops`, `/audit`.
-- **Mobile & Desktop:** `apps/mobile` (Expo/React Native student, faculty & HOD screens wired to `/api/v1` with `expo-secure-store` fallback + unit test), `apps/desktop` (Tauri v2 online-first, [ADR-006](docs/adr/006-desktop-online-first.md)).
-- **Docs, CI & Containers:** `docs/adr/001..008`, [docs/deployment.md](docs/deployment.md), `.github/workflows/ci.yml`, `infra/docker/compose.prod.yml`, `.env.prod.example`, `pnpm tenant:provision` university onboarding CLI.
-- **Automated tests & checks:** **109 unit tests passing** (`95` API + `4` workflow-schema + `3` design-tokens + `3` web + `1` mobile + `3` Python AI policy), `pnpm test:rls` (`59` `FORCE RLS` tables), `pnpm test:s3`, `pnpm test:oidc`, `pnpm test:rbac`, and `pnpm test:load`.
+- **Web (`apps/web`, Next.js 15 standalone, Editorial Tech Wrapped UI):** **34 routes** including `/login`, `/login/admin`, `/login/faculty`, `/login/student`, `/auth/callback` (OIDC PKCE `S256`), `/`, `/departments`, `/id-cards`, `/id-cards/verify`, `/faculty`, `/timetable` (**printable Mon–Sat grid matrix + filters + CSV/PDF export**), `/portal`, `/students`, `/students/[id]`, `/admissions`, `/attendance`, `/examinations`, `/finance`, `/grievances`, `/library`, `/campus`, `/payroll`, `/placements`, `/calendar`, `/assignments`, `/reports`, `/workflows`, `/approvals`, `/notifications`, `/assistant`, `/documents`, `/webhooks`, `/ops`, `/audit` — plus global **theme-based toast popups & confirmation modals** (`FeedbackProvider`, zero native browser dialogs).
+- **Mobile & Desktop:** `apps/mobile` (Expo SDK 58 / React Native student, faculty & HOD app wired to `/api/v1` with `expo-secure-store` fallback, LAN IP auto-detection `src/host.ts`, and upgraded `TimetableScreen` with day tabs, room chips, and search), `apps/desktop` (Tauri v2 online-first launcher & explicit CSP, [ADR-006](docs/adr/006-desktop-online-first.md)).
+- **Docs, CI & Containers:** `docs/adr/001..008`, [docs/deployment.md](docs/deployment.md), `.github/workflows/ci.yml`, `infra/docker/compose.prod.yml`, `.env.prod.example`, `pnpm tenant:provision` university onboarding CLI, and cross-platform `pnpm db:sql` SQL runner.
+- **Automated tests & checks:** **120 unit tests passing** (`99` API + `4` workflow-schema + `3` design-tokens + `4` web + `4` mobile + `3` desktop + `3` Python AI policy), `pnpm test:rls` (`59` `FORCE RLS` tables), `pnpm test:s3`, `pnpm test:oidc`, `pnpm test:rbac`, and `pnpm test:load`.
 
 ### Still planned / production hardening
 
@@ -128,7 +128,7 @@ ckmos/
 - Malware scanning & OCR extraction engine beyond presigned uploads / review queue
 - Live provider API keys for Razorpay/Stripe checkout settlement & Resend email delivery
 - Swap local 64-dim RAG embedding adapter for managed embedding provider if desired
-- Install `expo` / `react-native` inside `apps/mobile` for EAS/device builds
+- Run EAS/device release builds for `apps/mobile` and finish WiX MSI bundler download for `apps/desktop`
 - Rebuild `ckmos-api:check` Docker image when Docker registry connection is fast
 
 ## Getting started (local development)

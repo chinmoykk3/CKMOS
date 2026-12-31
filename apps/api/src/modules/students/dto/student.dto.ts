@@ -2,6 +2,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsBoolean,
   IsEmail,
+  IsIn,
   IsInt,
   IsOptional,
   IsString,
@@ -84,4 +85,39 @@ export class BulkImportStudentsDto {
   @IsOptional()
   @IsBoolean()
   dryRun?: boolean;
+}
+
+export class UpdateStudentDto {
+  @ApiPropertyOptional({ example: 'Aarav Sharma' })
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  fullName?: string;
+
+  @ApiPropertyOptional({ example: 'aarav.sharma@example.edu' })
+  @IsOptional()
+  @IsEmail()
+  email?: string;
+
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  departmentId?: string;
+
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  programmeId?: string;
+
+  @ApiPropertyOptional({ minimum: 1, maximum: 12 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(12)
+  semester?: number;
+
+  @ApiPropertyOptional({ enum: ['ACTIVE', 'GRADUATED', 'SUSPENDED', 'ARCHIVED'] })
+  @IsOptional()
+  @IsIn(['ACTIVE', 'GRADUATED', 'SUSPENDED', 'ARCHIVED'])
+  status?: 'ACTIVE' | 'GRADUATED' | 'SUSPENDED' | 'ARCHIVED';
 }

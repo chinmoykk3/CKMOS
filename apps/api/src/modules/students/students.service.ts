@@ -25,6 +25,7 @@ import {
   BulkImportStudentsDto,
   CreateStudentDto,
   ListStudentsQueryDto,
+  UpdateStudentDto,
 } from './dto/student.dto';
 
 @Injectable()
@@ -317,6 +318,107 @@ export class StudentsService {
         errorCount: validation.errorCount,
         errors: validation.errors,
         hasMoreErrors: validation.hasMoreErrors,
+      };
+    });
+  }
+
+  async update(
+    id: string,
+    dto: UpdateStudentDto,
+    actorId?: string,
+    requestId?: string,
+    tenantSlug?: string,
+  ): Promise<StudentSummaryDto> {
+    const tenant = await this.tenants.resolveActiveTenant(tenantSlug);
+    return this.prisma.withTenant(tenant.id, async (tx) => {
+      const existing = await tx.student.findFirst({
+        where: { id, tenantId: tenant.id },
+      });
+      if (!existing) {
+        throw new NotFoundException({
+          code: 'STUDENT_NOT_FOUND',
+          message: 'Student record was not found in this institution.',
+        });
+      }
+
+      if (dto.departmentId) {
+        const dept = await tx.department.findFirst({
+          where: { id: dto.departmentId, tenantId: tenant.id },
+          select: { id: true },
+        });
+        if (!dept) {
+          throw new NotFoundException({
+            code: 'DEPARTMENT_NOT_FOUND',
+            message: 'Department was not found in this institution.',
+          });
+        }
+      }
+      if (dto.programmeId) {
+        const prog = await tx.programme.findFirst({
+          where: { id: dto.programmeId, tenantId: tenant.id },
+          select: { id: true },
+        });
+        if (!prog) {
+          throw new NotFoundException({
+            code: 'PROGRAMME_NOT_FOUND',
+            message: 'Programme was not found in this institution.',
+          });
+        }
+      }
+
+      const data: Record<string, unknown> = {};
+      if (dto.fullName !== undefined) data.fullName = dto.fullName.trim();
+      if (dto.email !== undefined) data.email = dto.email.trim().toLowerCase();
+      if (dto.departmentId !== undefined) data.departmentId = dto.departmentId;
+      if (dto.programmeId !== undefined) data.programmeId = dto.programmeId;
+      if (dto.semester !== undefined) data.semester = dto.semester;
+      if (dto.status !== undefined) data.status = dto.status;
+
+      if (Object.keys(data).length === 0) {
+        throw new BadRequestException({
+          code: 'NO_CHANGES_SUPPLIED',
+          message: 'Provide at least one student field to update.',
+        });
+      }
+
+      const updated = await tx.student.update({
+        where: { id: existing.id },
+        data,
+        include: {
+          department: { select: { code: true, name: true } },
+          programme: { select: { code: true } },
+        },
+      });
+
+      await this.audit.record(tx, {
+        tenantId: tenant.id,
+        actorId,
+        action: 'STUDENT_UPDATED',
+        entityType: 'Student',
+        entityId: updated.id,
+        metadata: {
+          registrationNumber: updated.registrationNumber,
+          changedFields: Object.keys(data),
+          previousStatus: existing.status,
+          nextStatus: updated.status,
+          previousSemester: existing.semester,
+          nextSemester: updated.semester,
+        },
+        requestId,
+      });
+
+      return {
+        id: updated.id,
+        registrationNumber: updated.registrationNumber,
+        fullName: updated.fullName,
+        email: updated.email,
+        departmentCode: updated.department.code,
+        departmentName: updated.department.name,
+        programmeCode: updated.programme.code,
+        semester: updated.semester,
+        status: updated.status,
+        attendancePercent: updated.attendancePercent !== null ? Number(updated.attendancePercent) : null,
+        createdAt: updated.createdAt.toISOString(),
       };
     });
   }

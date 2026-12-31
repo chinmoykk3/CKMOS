@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, ForbiddenException, Get, Param, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, Param, Patch, Post, Query, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiQuery, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import type {
@@ -13,6 +13,7 @@ import {
   BulkImportStudentsDto,
   CreateStudentDto,
   ListStudentsQueryDto,
+  UpdateStudentDto,
 } from './dto/student.dto';
 import { StudentsService } from './students.service';
 
@@ -77,6 +78,25 @@ export class StudentsController {
     @Query('tenant') tenant?: string,
   ): Promise<StudentSummaryDto> {
     return this.students.create(dto, req.requestId, tenant);
+  }
+
+  @Patch(':id')
+  @RequirePermissions('tenant:manage')
+  @ApiQuery({ name: 'tenant', required: false })
+  update(
+    @Param('id') id: string,
+    @Body() dto: UpdateStudentDto,
+    @CurrentActor() actor: AuthActor | undefined,
+    @Req() req: Request & { requestId?: string },
+    @Query('tenant') tenant?: string,
+  ): Promise<StudentSummaryDto> {
+    if (actor && !isSuperAdmin(actor)) {
+      throw new ForbiddenException({
+        code: 'SUPER_ADMIN_ONLY',
+        message: 'Only administrators can update student records.',
+      });
+    }
+    return this.students.update(id, dto, actor?.userId, req.requestId, tenant);
   }
 
   @Delete(':id')

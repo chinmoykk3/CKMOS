@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsDateString, IsEmail, IsOptional, IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
+import { IsBoolean, IsDateString, IsEmail, IsOptional, IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
 
 export class ListStaffQueryDto {
   @ApiPropertyOptional({ description: 'Search by name, email, or employee code' })
@@ -71,4 +71,33 @@ export class CreateLeaveRequestDto {
   @MinLength(3)
   @MaxLength(500)
   reason!: string;
+}
+
+export class UpdateStaffDto {
+  @ApiPropertyOptional({ example: 'Dr. Kavita Deshmukh' })
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  fullName?: string;
+
+  @ApiPropertyOptional({ example: 'kavita.deshmukh@example.edu' })
+  @IsOptional()
+  @IsEmail()
+  email?: string;
+
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  departmentId?: string;
+
+  @ApiPropertyOptional({ example: 'Associate Professor' })
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  designation?: string;
+
+  @ApiPropertyOptional({ example: true })
+  @IsOptional()
+  @IsBoolean()
+  isActive?: boolean;
 }

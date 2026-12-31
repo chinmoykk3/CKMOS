@@ -1518,6 +1518,33 @@ export async function createStudentApi(payload: {
   }
 }
 
+export async function updateStudentApi(
+  id: string,
+  payload: {
+    fullName?: string;
+    email?: string;
+    departmentId?: string;
+    programmeId?: string;
+    semester?: number;
+    status?: 'ACTIVE' | 'GRADUATED' | 'SUSPENDED' | 'ARCHIVED';
+  },
+): Promise<{ ok: true; data: StudentSummaryDto } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/students/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true, data: (await res.json()) as StudentSummaryDto };
+  } catch {
+    return { ok: false, error: 'Network error while updating student.' };
+  }
+}
+
 export async function deleteStudentApi(id: string): Promise<
   | {
       ok: true;
@@ -1577,6 +1604,32 @@ export async function createStaffApi(payload: {
     return { ok: true, data: (await res.json()) as StaffProfileDto };
   } catch {
     return { ok: false, error: 'Network error while adding faculty member.' };
+  }
+}
+
+export async function updateStaffApi(
+  id: string,
+  payload: {
+    fullName?: string;
+    email?: string;
+    departmentId?: string;
+    designation?: string;
+    isActive?: boolean;
+  },
+): Promise<{ ok: true; data: StaffProfileDto } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/staff/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true, data: (await res.json()) as StaffProfileDto };
+  } catch {
+    return { ok: false, error: 'Network error while updating faculty member.' };
   }
 }
 

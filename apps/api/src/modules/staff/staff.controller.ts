@@ -8,6 +8,7 @@ import {
   Get,
   NotFoundException,
   Param,
+  Patch,
   Post,
   Query,
   Req,
@@ -43,6 +44,7 @@ import {
   CreateLeaveRequestDto,
   CreateStaffDto,
   ListStaffQueryDto,
+  UpdateStaffDto,
 } from './dto/staff.dto';
 import { FacultyAssignmentService } from './faculty-assignment.service';
 import { StaffService } from './staff.service';
@@ -713,6 +715,25 @@ export class StaffController {
     });
 
     return { ok: removed, id };
+  }
+
+  @Patch(':id')
+  @RequirePermissions('tenant:manage')
+  @ApiQuery({ name: 'tenant', required: false })
+  update(
+    @Param('id') id: string,
+    @Body() dto: UpdateStaffDto,
+    @CurrentActor() actor: AuthActor | undefined,
+    @Req() req: Request & { requestId?: string },
+    @Query('tenant') tenant?: string,
+  ): Promise<StaffProfileDto> {
+    if (actor && !isSuperAdmin(actor)) {
+      throw new ForbiddenException({
+        code: 'SUPER_ADMIN_ONLY',
+        message: 'Only administrators can update faculty records.',
+      });
+    }
+    return this.staff.update(id, dto, actor?.userId, req.requestId, tenant);
   }
 
   @Delete(':id')

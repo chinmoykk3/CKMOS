@@ -28,6 +28,7 @@ import {
   fetchLeaveRequests,
   fetchStaff,
   fetchTimetable,
+  updateStaffApi,
 } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 
@@ -50,6 +51,11 @@ export default function FacultyPage() {
     Boolean(session?.user.isHod || session?.user.roles?.includes('HOD'));
   const canManageAssignments = isAdmin || isHod;
   const [deletingStaffId, setDeletingStaffId] = useState<string | null>(null);
+  const [editingStaff, setEditingStaff] = useState<StaffProfileDto | null>(null);
+  const [editStaffName, setEditStaffName] = useState('');
+  const [editStaffEmail, setEditStaffEmail] = useState('');
+  const [editStaffDesignation, setEditStaffDesignation] = useState('');
+  const [savingStaffEdit, setSavingStaffEdit] = useState(false);
   const [staff, setStaff] = useState<StaffProfileDto[]>([]);
   const [departments, setDepartments] = useState<DepartmentDto[]>([]);
   const [offerings, setOfferings] = useState<CourseOfferingDto[]>([]);
@@ -159,6 +165,56 @@ export default function FacultyPage() {
       setError(res.error);
     }
     setSaving(false);
+  }
+
+  async function handleSaveStaffEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingStaff || !isSuperAdmin) return;
+    setSavingStaffEdit(true);
+    setError(null);
+    setFeedback(null);
+    const res = await updateStaffApi(editingStaff.id, {
+      fullName: editStaffName.trim(),
+      email: editStaffEmail.trim(),
+      designation: editStaffDesignation.trim(),
+    });
+    setSavingStaffEdit(false);
+    if (res.ok) {
+      setFeedback(`Updated faculty member "${res.data.fullName}" (${res.data.designation}).`);
+      setEditingStaff(null);
+      await loadAll();
+    } else {
+      setError(res.error);
+    }
+  }
+
+  async function handleToggleStaffActive(member: StaffProfileDto) {
+    if (!isSuperAdmin) return;
+    if (member.isActive) {
+      const confirmed = await confirm({
+        eyebrow: 'Admin · Deactivate Faculty',
+        title: `Deactivate ${member.fullName}?`,
+        detail: `${member.employeeCode} · ${member.departmentCode}`,
+        message: 'Their payroll, leave, and audit history remain safely preserved. You can reactivate them anytime.',
+        confirmLabel: 'Deactivate',
+        cancelLabel: 'Keep active',
+        tone: 'danger',
+      });
+      if (!confirmed) return;
+    }
+    setDeletingStaffId(member.id);
+    setError(null);
+    setFeedback(null);
+    const res = await updateStaffApi(member.id, { isActive: !member.isActive });
+    setDeletingStaffId(null);
+    if (res.ok) {
+      setFeedback(
+        `${res.data.fullName} marked as ${res.data.isActive ? 'ACTIVE' : 'INACTIVE'}.`,
+      );
+      await loadAll();
+    } else {
+      setError(res.error);
+    }
   }
 
   async function handleDeleteStaff(member: StaffProfileDto) {
@@ -702,6 +758,52 @@ export default function FacultyPage() {
           </div>
         </div>
 
+        {isSuperAdmin && editingStaff && (
+          <form
+            onSubmit={(e) => void handleSaveStaffEdit(e)}
+            className="ck-card ck-card-compact"
+            style={{ marginBottom: 14 }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+              <div className="ck-label">
+                Admin · Edit Faculty ({editingStaff.employeeCode})
+              </div>
+              <Button type="button" variant="secondary" onClick={() => setEditingStaff(null)}>
+                Cancel
+              </Button>
+            </div>
+            <div className="ck-filter-bar" style={{ marginBottom: 0 }}>
+              <input
+                type="text"
+                className="ck-input"
+                aria-label="Faculty full name"
+                value={editStaffName}
+                onChange={(e) => setEditStaffName(e.target.value)}
+                required
+              />
+              <input
+                type="email"
+                className="ck-input"
+                aria-label="Faculty email"
+                value={editStaffEmail}
+                onChange={(e) => setEditStaffEmail(e.target.value)}
+                required
+              />
+              <input
+                type="text"
+                className="ck-input"
+                aria-label="Faculty designation"
+                value={editStaffDesignation}
+                onChange={(e) => setEditStaffDesignation(e.target.value)}
+                required
+              />
+              <Button type="submit" variant="primary" disabled={savingStaffEdit}>
+                {savingStaffEdit ? 'Saving…' : 'Save changes'}
+              </Button>
+            </div>
+          </form>
+        )}
+
         <div className="ck-table-wrap">
           <table className="ck-table">
             <thead>
@@ -746,13 +848,33 @@ export default function FacultyPage() {
                     </td>
                     {isSuperAdmin && (
                       <td>
-                        <Button
-                          variant="secondary"
-                          disabled={deletingStaffId === member.id}
-                          onClick={() => void handleDeleteStaff(member)}
-                        >
-                          {deletingStaffId === member.id ? 'Deleting…' : 'Delete'}
-                        </Button>
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                          <Button
+                            variant="secondary"
+                            onClick={() => {
+                              setEditingStaff(member);
+                              setEditStaffName(member.fullName);
+                              setEditStaffEmail(member.email);
+                              setEditStaffDesignation(member.designation);
+                            }}
+                          >
+                            Edit
+                          </Button>
+                          <Button
+                            variant="secondary"
+                            disabled={deletingStaffId === member.id}
+                            onClick={() => void handleToggleStaffActive(member)}
+                          >
+                            {member.isActive ? 'Deactivate' : 'Reactivate'}
+                          </Button>
+                          <Button
+                            variant="secondary"
+                            disabled={deletingStaffId === member.id}
+                            onClick={() => void handleDeleteStaff(member)}
+                          >
+                            {deletingStaffId === member.id ? 'Working…' : 'Delete'}
+                          </Button>
+                        </div>
                       </td>
                     )}
                   </tr>

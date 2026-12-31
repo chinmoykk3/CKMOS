@@ -65,3 +65,11 @@ test('deriveApiBaseUrlFromScriptUrl extracts LAN IP from Expo Metro URL', () => 
   assert.equal(extract('http://localhost:8081/index.bundle'), 'http://localhost:4000/api/v1');
   assert.equal(extract(undefined), 'http://localhost:4000/api/v1');
 });
+
+test('TimetableScreen supports day tabs, room chips, and search filtering', () => {
+  const src = fs.readFileSync(path.join(mobileRoot, 'src/screens/TimetableScreen.tsx'), 'utf8');
+  assert.match(src, /selectedDay/);
+  assert.match(src, /selectedRoom/);
+  assert.match(src, /Clear filters/);
+  assert.match(src, /Search course, faculty, or room/);
+});

@@ -17,6 +17,7 @@ import {
   CreateLeaveRequestDto,
   CreateStaffDto,
   ListStaffQueryDto,
+  UpdateStaffDto,
 } from './dto/staff.dto';
 
 @Injectable()
@@ -199,15 +200,33 @@ export class StaffService {
     }
 
     return this.prisma.withTenant(tenant.id, async (tx) => {
-      const rows = await tx.timetableSlot.findMany({
-        where: {
-          tenantId: tenant.id,
-          ...(tier === 'hod'
-            ? { courseOffering: { course: { programme: { departmentId: { in: deptIds } } } } }
-            : tier === 'faculty'
-              ? { courseOfferingId: { in: Array.from(assignedIds) } }
+      let studentProgrammeId: string | null = null;
+      let studentDepartmentId: string | null = null;
+
+      if (tier === 'student') {
+        if (!actor?.studentId) return [];
+        const student = await tx.student.findFirst({
+          where: { id: actor.studentId, tenantId: tenant.id },
+          select: { programmeId: true, departmentId: true },
+        });
+        if (!student) return [];
+        studentProgrammeId = student.programmeId;
+        studentDepartmentId = student.departmentId;
+      }
+
+      const baseWhere = {
+        tenantId: tenant.id,
+        ...(tier === 'hod'
+          ? { courseOffering: { course: { programme: { departmentId: { in: deptIds } } } } }
+          : tier === 'faculty'
+            ? { courseOfferingId: { in: Array.from(assignedIds) } }
+            : tier === 'student' && studentProgrammeId
+              ? { courseOffering: { course: { programmeId: studentProgrammeId } } }
               : {}),
-        },
+      };
+
+      let rows = await tx.timetableSlot.findMany({
+        where: baseWhere,
         include: {
           courseOffering: {
             include: {
@@ -219,6 +238,26 @@ export class StaffService {
         orderBy: [{ dayOfWeek: 'asc' }, { startTime: 'asc' }],
         take: 300,
       });
+
+      // Fallback to department-wide classes when a student's programme has no slots assigned yet
+      if (tier === 'student' && rows.length === 0 && studentDepartmentId) {
+        rows = await tx.timetableSlot.findMany({
+          where: {
+            tenantId: tenant.id,
+            courseOffering: { course: { programme: { departmentId: studentDepartmentId } } },
+          },
+          include: {
+            courseOffering: {
+              include: {
+                course: { select: { code: true, title: true } },
+                section: { select: { code: true } },
+              },
+            },
+          },
+          orderBy: [{ dayOfWeek: 'asc' }, { startTime: 'asc' }],
+          take: 300,
+        });
+      }
 
       return rows.map((slot) => ({
         id: slot.id,
@@ -391,6 +430,87 @@ export class StaffService {
         status: created.status as LeaveRequestDto['status'],
         approvalRequestId: approval.id,
         createdAt: created.createdAt.toISOString(),
+      };
+    });
+  }
+
+  async update(
+    id: string,
+    dto: UpdateStaffDto,
+    actorId?: string,
+    requestId?: string,
+    tenantSlug?: string,
+  ): Promise<StaffProfileDto> {
+    const tenant = await this.tenants.resolveActiveTenant(tenantSlug);
+    return this.prisma.withTenant(tenant.id, async (tx) => {
+      const existing = await tx.staffProfile.findFirst({
+        where: { id, tenantId: tenant.id },
+      });
+      if (!existing) {
+        throw new NotFoundException({
+          code: 'STAFF_NOT_FOUND',
+          message: 'Faculty member was not found in this institution.',
+        });
+      }
+
+      if (dto.departmentId) {
+        const dept = await tx.department.findFirst({
+          where: { id: dto.departmentId, tenantId: tenant.id },
+          select: { id: true },
+        });
+        if (!dept) {
+          throw new NotFoundException({
+            code: 'DEPARTMENT_NOT_FOUND',
+            message: 'Department was not found in this institution.',
+          });
+        }
+      }
+
+      const data: Record<string, unknown> = {};
+      if (dto.fullName !== undefined) data.fullName = dto.fullName.trim();
+      if (dto.email !== undefined) data.email = dto.email.trim().toLowerCase();
+      if (dto.departmentId !== undefined) data.departmentId = dto.departmentId;
+      if (dto.designation !== undefined) data.designation = dto.designation.trim();
+      if (dto.isActive !== undefined) data.isActive = dto.isActive;
+
+      if (Object.keys(data).length === 0) {
+        throw new BadRequestException({
+          code: 'NO_CHANGES_SUPPLIED',
+          message: 'Provide at least one faculty field to update.',
+        });
+      }
+
+      const updated = await tx.staffProfile.update({
+        where: { id: existing.id },
+        data,
+        include: { department: { select: { code: true, name: true } } },
+      });
+
+      await this.audit.record(tx, {
+        tenantId: tenant.id,
+        actorId,
+        action: 'STAFF_UPDATED',
+        entityType: 'StaffProfile',
+        entityId: updated.id,
+        metadata: {
+          employeeCode: updated.employeeCode,
+          changedFields: Object.keys(data),
+          previousActive: existing.isActive,
+          nextActive: updated.isActive,
+        },
+        requestId,
+      });
+
+      return {
+        id: updated.id,
+        employeeCode: updated.employeeCode,
+        fullName: updated.fullName,
+        email: updated.email,
+        departmentCode: updated.department.code,
+        departmentName: updated.department.name,
+        designation: updated.designation,
+        isActive: updated.isActive,
+        createdAt: updated.createdAt.toISOString(),
       };
     });
   }

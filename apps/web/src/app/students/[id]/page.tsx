@@ -9,7 +9,7 @@ import { AppShell } from '@/components/AppShell';
 import { Button } from '@/components/Button';
 import { useFeedback } from '@/components/FeedbackProvider';
 import { StatCard } from '@/components/StatCard';
-import { deleteStudentApi, fetchInvoices, fetchStudentById } from '@/lib/api';
+import { deleteStudentApi, fetchInvoices, fetchStudentById, updateStudentApi } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 
 export default function StudentProfilePage() {
@@ -26,6 +26,12 @@ export default function StudentProfilePage() {
   const [invoices, setInvoices] = useState<FeeInvoiceDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [deleting, setDeleting] = useState(false);
+  const [showEdit, setShowEdit] = useState(false);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editName, setEditName] = useState('');
+  const [editEmail, setEditEmail] = useState('');
+  const [editSemester, setEditSemester] = useState('1');
+  const [editStatus, setEditStatus] = useState<'ACTIVE' | 'GRADUATED' | 'SUSPENDED' | 'ARCHIVED'>('ACTIVE');
   const [error, setError] = useState<string | null>(null);
 
   async function handleDelete() {
@@ -74,6 +80,13 @@ export default function StudentProfilePage() {
       if (!active) return;
       if (studentRes.ok) {
         setStudent(studentRes.data);
+        setEditName(studentRes.data.fullName);
+        setEditEmail(studentRes.data.email);
+        setEditSemester(String(studentRes.data.semester));
+        const st = studentRes.data.status;
+        if (st === 'ACTIVE' || st === 'GRADUATED' || st === 'SUSPENDED' || st === 'ARCHIVED') {
+          setEditStatus(st);
+        }
       } else {
         setError(studentRes.error);
       }
@@ -87,6 +100,31 @@ export default function StudentProfilePage() {
       active = false;
     };
   }, [studentId]);
+
+  async function handleSaveEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!student || !isSuperAdmin) return;
+    setSavingEdit(true);
+    setError(null);
+    const res = await updateStudentApi(student.id, {
+      fullName: editName.trim(),
+      email: editEmail.trim(),
+      semester: Math.min(12, Math.max(1, Number(editSemester) || student.semester)),
+      status: editStatus,
+    });
+    setSavingEdit(false);
+    if (res.ok) {
+      setStudent(res.data);
+      setShowEdit(false);
+      toast(
+        `Updated ${res.data.fullName} (Sem ${res.data.semester} · ${res.data.status}).`,
+        'success',
+        'Student updated',
+      );
+    } else {
+      setError(res.error);
+    }
+  }
 
   const totalBalancePaise = invoices.reduce(
     (sum, inv) => sum + BigInt(inv.balancePaise || '0'),
@@ -130,13 +168,21 @@ export default function StudentProfilePage() {
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                   <span className="ck-badge">{student.status}</span>
                   {isSuperAdmin && (
-                    <Button
-                      variant="secondary"
-                      disabled={deleting}
-                      onClick={() => void handleDelete()}
-                    >
-                      {deleting ? 'Deleting…' : 'Delete student'}
-                    </Button>
+                    <>
+                      <Button
+                        variant="secondary"
+                        onClick={() => setShowEdit((prev) => !prev)}
+                      >
+                        {showEdit ? 'Close editor' : 'Edit student'}
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        disabled={deleting}
+                        onClick={() => void handleDelete()}
+                      >
+                        {deleting ? 'Deleting…' : 'Delete student'}
+                      </Button>
+                    </>
                   )}
                 </div>
               </div>
@@ -147,6 +193,62 @@ export default function StudentProfilePage() {
                 {student.registrationNumber} · {student.email}
               </div>
             </div>
+
+            {isSuperAdmin && showEdit && (
+              <form
+                onSubmit={(e) => void handleSaveEdit(e)}
+                className="ck-card ck-card-compact"
+                style={{ marginBottom: 20 }}
+              >
+                <div className="ck-label">Admin · Update Student Profile &amp; Status</div>
+                <div className="ck-filter-bar" style={{ marginBottom: 0 }}>
+                  <input
+                    type="text"
+                    className="ck-input"
+                    aria-label="Student full name"
+                    value={editName}
+                    onChange={(e) => setEditName(e.target.value)}
+                    required
+                  />
+                  <input
+                    type="email"
+                    className="ck-input"
+                    aria-label="Student email"
+                    value={editEmail}
+                    onChange={(e) => setEditEmail(e.target.value)}
+                    required
+                  />
+                  <input
+                    type="number"
+                    className="ck-input ck-mono-id"
+                    aria-label="Semester"
+                    min={1}
+                    max={12}
+                    value={editSemester}
+                    onChange={(e) => setEditSemester(e.target.value)}
+                    style={{ width: 82 }}
+                  />
+                  <select
+                    className="ck-select"
+                    aria-label="Student status"
+                    value={editStatus}
+                    onChange={(e) =>
+                      setEditStatus(
+                        e.target.value as 'ACTIVE' | 'GRADUATED' | 'SUSPENDED' | 'ARCHIVED',
+                      )
+                    }
+                  >
+                    <option value="ACTIVE">ACTIVE</option>
+                    <option value="GRADUATED">GRADUATED</option>
+                    <option value="SUSPENDED">SUSPENDED</option>
+                    <option value="ARCHIVED">ARCHIVED</option>
+                  </select>
+                  <Button type="submit" variant="primary" disabled={savingEdit}>
+                    {savingEdit ? 'Saving…' : 'Save changes'}
+                  </Button>
+                </div>
+              </form>
+            )}
 
             <div className="ck-bento" style={{ marginBottom: 24 }}>
               <StatCard
