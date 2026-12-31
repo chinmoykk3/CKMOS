@@ -6,7 +6,7 @@
   "scripts": {
     "build": "node -e \"console.log('Desktop packaging requires Rust/Cargo: run pnpm --filter @ckmos/desktop tauri:build')\"",
     "typecheck": "node -e \"console.log('No TypeScript sources in @ckmos/desktop shell')\"",
-    "test": "node -e \"console.log('No unit tests in @ckmos/desktop shell')\"",
+    "test": "node --test src/config.test.mjs",
     "lint": "node -e \"console.log('OK')\"",
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build"

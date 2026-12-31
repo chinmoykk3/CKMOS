@@ -5,21 +5,30 @@
   "identifier": "edu.ckmos.desktop",
   "build": {
     "devUrl": "http://localhost:3000",
-    "frontendDist": "http://localhost:3000"
+    "frontendDist": "../dist"
   },
   "app": {
     "windows": [
       {
+        "label": "main",
         "title": "CKMOS — University ERP",
         "width": 1320,
         "height": 840,
         "minWidth": 900,
         "minHeight": 600,
+        "center": true,
         "resizable": true
       }
     ],
     "security": {
-      "csp": null
+      "csp": "default-src 'self' https: http://localhost:3000 http://localhost:4000; script-src 'self' 'unsafe-inline' https: http://localhost:3000; style-src 'self' 'unsafe-inline' https: http://localhost:3000; img-src 'self' data: https: http://localhost:3000 http://localhost:9000; connect-src 'self' https: http://localhost:3000 http://localhost:4000 http://localhost:8080 http://localhost:9000"
     }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "category": "Education",
+    "shortDescription": "CKMOS online-first university ERP desktop client",
+    "longDescription": "Secure, least-privilege online-first Tauri desktop wrapper for CKMOS University ERP with zero local student record persistence."
   }
 }
