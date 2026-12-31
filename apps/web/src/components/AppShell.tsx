@@ -38,6 +38,7 @@ const NAV_ITEMS: NavItem[] = [
   { href: '/campus', label: 'Hostel & Bus', mobileLabel: 'Campus', portals: ['admin', 'faculty', 'student'] },
   { href: '/payroll', label: 'HR & Payroll', mobileLabel: 'Pay', portals: ['admin', 'faculty'] },
   { href: '/placements', label: 'Placements', mobileLabel: 'Jobs', portals: ['admin', 'faculty', 'student'] },
+  { href: '/calendar', label: 'Calendar', mobileLabel: 'Cal', portals: ['admin', 'faculty', 'student'] },
   { href: '/assistant', label: 'Assistant', mobileLabel: 'Ask', portals: ['admin', 'faculty', 'student'] },
   { href: '/documents', label: 'OCR Review', mobileLabel: 'Docs', portals: ['admin'] },
   { href: '/webhooks', label: 'Webhooks', mobileLabel: 'Hooks', portals: ['admin'] },

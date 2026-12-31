@@ -2392,3 +2392,50 @@ export async function postPlacementsJson(path: string, payload: Record<string, u
     return { ok: false as const, error: 'Network error while updating placements.' };
   }
 }
+
+export interface CampusEventView {
+  id: string;
+  title: string;
+  description: string | null;
+  eventType: 'HOLIDAY' | 'EXAM' | 'SEMINAR' | 'FEST' | 'DEADLINE' | 'MEETING';
+  departmentCode: string | null;
+  location: string;
+  startDate: string;
+  endDate: string;
+  capacity: number | null;
+  status: string;
+  rsvpCount: number;
+  myRsvp: boolean;
+}
+
+export async function fetchEvents(type?: string): Promise<
+  { ok: true; data: CampusEventView[] } | { ok: false; error: string }
+> {
+  try {
+    const url = new URL(`${API_BASE}/events`);
+    if (type && type !== 'ALL') url.searchParams.set('type', type);
+    const res = await apiFetch(url.toString(), { cache: 'no-store' });
+    if (!res.ok) return { ok: false, error: `API returned HTTP ${res.status}.` };
+    const body = (await res.json()) as { data?: CampusEventView[] };
+    return { ok: true, data: body.data ?? [] };
+  } catch {
+    return { ok: false, error: 'Network error while loading calendar events.' };
+  }
+}
+
+export async function postEventJson(path: string, payload: Record<string, unknown>, method: 'POST' | 'DELETE' = 'POST') {
+  try {
+    const res = await apiFetch(`${API_BASE}/events${path}`, {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      ...(method === 'POST' ? { body: JSON.stringify(payload) } : {}),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false as const, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true as const, data: await res.json() };
+  } catch {
+    return { ok: false as const, error: 'Network error while updating calendar.' };
+  }
+}

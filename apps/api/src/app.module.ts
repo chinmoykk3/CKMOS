@@ -51,6 +51,7 @@ import { InstitutionController } from './modules/institution/institution.control
 import { IdCardsController } from './modules/institution/id-cards.controller';
 import { IdCardService } from './modules/institution/id-card.service';
 import { PlacementsController } from './modules/placements/placements.controller';
+import { EventsController } from './modules/events/events.controller';
 
 @Module({
   imports: [
@@ -90,6 +91,7 @@ import { PlacementsController } from './modules/placements/placements.controller
     InstitutionController,
     IdCardsController,
     PlacementsController,
+    EventsController,
   ],
   providers: [
     {
