@@ -83,6 +83,7 @@ export function LoginScreen({ defaultApiBaseUrl, onSignedIn }: Props) {
           style={styles.input}
           autoCapitalize="none"
           autoCorrect={false}
+          keyboardType={portal === 'faculty' ? 'email-address' : 'default'}
           placeholder={portal === 'student' ? 'CKM26-CSE-0001' : 'faculty@university.edu'}
           placeholderTextColor="#6B6D6A"
           value={identifier}
@@ -104,9 +105,13 @@ export function LoginScreen({ defaultApiBaseUrl, onSignedIn }: Props) {
           style={[styles.input, { fontSize: 12 }]}
           autoCapitalize="none"
           autoCorrect={false}
+          keyboardType="url"
           value={apiBaseUrl}
           onChangeText={setApiBaseUrl}
         />
+        <Text style={styles.hint}>
+          Auto-detected from Metro host when running on a physical phone. Edit to match your server URL.
+        </Text>
 
         {error && (
           <View style={styles.errorBox}>
@@ -176,6 +181,12 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.ivory,
     color: COLORS.ink,
     fontSize: 14,
+  },
+  hint: {
+    marginTop: 6,
+    fontSize: 11,
+    lineHeight: 15,
+    color: '#5D605D',
   },
   errorBox: {
     marginTop: 12,

@@ -41,6 +41,9 @@ venv/
 !apps/desktop/dist/
 !apps/desktop/dist/**
 
+# Expo (mobile)
+.expo/
+
 # OS / Editor
 .DS_Store
 Thumbs.db

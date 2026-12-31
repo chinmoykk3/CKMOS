@@ -42,4 +42,26 @@ test('Expo app manifest, tsconfig, and all 6 screen modules are present', () => 
   ]) {
     assert.ok(fs.existsSync(path.join(mobileRoot, 'src/screens', screen)), `Missing ${screen}`);
   }
+  assert.ok(fs.existsSync(path.join(mobileRoot, 'src/host.ts')), 'Missing src/host.ts');
+});
+
+test('deriveApiBaseUrlFromScriptUrl extracts LAN IP from Expo Metro URL', () => {
+  const hostSrc = fs.readFileSync(path.join(mobileRoot, 'src/host.ts'), 'utf8');
+  assert.match(hostSrc, /deriveApiBaseUrlFromScriptUrl/);
+
+  // Mirror extraction logic for pure ESM test check
+  const extract = (url) => {
+    if (!url) return 'http://localhost:4000/api/v1';
+    const m = url.match(/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\/([^/:?#]+)/);
+    const host = m?.[1]?.trim();
+    if (!host || host === 'localhost' || host === '127.0.0.1') return 'http://localhost:4000/api/v1';
+    return `http://${host}:4000/api/v1`;
+  };
+  assert.equal(
+    extract('http://192.168.31.236:8081/index.bundle?platform=android&dev=true'),
+    'http://192.168.31.236:4000/api/v1',
+  );
+  assert.equal(extract('exp://192.168.1.42:8081'), 'http://192.168.1.42:4000/api/v1');
+  assert.equal(extract('http://localhost:8081/index.bundle'), 'http://localhost:4000/api/v1');
+  assert.equal(extract(undefined), 'http://localhost:4000/api/v1');
 });

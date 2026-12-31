@@ -1,13 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Platform,
   SafeAreaView,
   ScrollView,
+  StatusBar,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { detectDefaultApiBaseUrl } from './src/host';
 import { AlertsScreen } from './src/screens/AlertsScreen';
 import { AssistantScreen } from './src/screens/AssistantScreen';
 import { CampusScreen } from './src/screens/CampusScreen';
@@ -26,7 +29,7 @@ const BOTTOM_TABS: Array<{ key: Tab; label: string }> = [
   { key: 'Alerts', label: 'Alerts' },
   { key: 'Ask', label: 'Ask' },
 ];
-const DEFAULT_API_BASE_URL = 'http://localhost:4000/api/v1';
+const DEFAULT_API_BASE_URL = detectDefaultApiBaseUrl();
 
 export default function App() {
   const [session, setSession] = useState<MobileSession | null>(null);
@@ -197,7 +200,11 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.ivory },
+  container: {
+    flex: 1,
+    backgroundColor: COLORS.ivory,
+    paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight ?? 0 : 0,
+  },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   screenArea: { flex: 1 },
   header: {
