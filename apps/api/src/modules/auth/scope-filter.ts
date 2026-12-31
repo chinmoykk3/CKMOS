@@ -19,6 +19,14 @@ export function resolveAccessTier(actor: AuthActor | undefined): AccessTier {
   return 'student';
 }
 
+/**
+ * Strictly checks for the SUPER_ADMIN role (excludes REGISTRAR, HOD, FACULTY, STUDENT, etc.).
+ */
+export function isSuperAdmin(actor: AuthActor | undefined): boolean {
+  if (!actor) return false;
+  return actor.roles.includes('SUPER_ADMIN');
+}
+
 export function getActorDepartmentIds(actor: AuthActor | undefined): string[] {
   if (!actor) return [];
   return actor.scopes

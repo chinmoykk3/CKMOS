@@ -14,7 +14,19 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiQuery, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
-import { IsInt, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
+import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
+  IsBoolean,
+  IsInt,
+  IsOptional,
+  IsString,
+  Max,
+  MaxLength,
+  Min,
+  MinLength,
+} from 'class-validator';
 import type {
   LeaveRequestDto,
   PaginatedResponse,
@@ -25,7 +37,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { CurrentActor, RequirePermissions } from '../auth/auth.decorators';
 import type { AuthActor } from '../auth/rbac.policy';
-import { getActorDepartmentIds, resolveAccessTier } from '../auth/scope-filter';
+import { getActorDepartmentIds, isSuperAdmin, resolveAccessTier } from '../auth/scope-filter';
 import { TenantService } from '../tenancy/tenant.service';
 import {
   CreateLeaveRequestDto,
@@ -34,6 +46,10 @@ import {
 } from './dto/staff.dto';
 import { FacultyAssignmentService } from './faculty-assignment.service';
 import { StaffService } from './staff.service';
+import {
+  generateConflictFreeTimetable,
+  type GeneratorOffering,
+} from './timetable-generator';
 import { doTimeRangesOverlap, isValidTimeRange } from './timetable.rules';
 
 class CreateAssignmentDto {
@@ -68,6 +84,63 @@ class CreateTimetableSlotDto {
   @MinLength(2)
   @MaxLength(120)
   facultyName!: string;
+}
+
+class AutoGenerateTimetableDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(30)
+  @IsString({ each: true })
+  rooms!: string[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(6)
+  @IsInt({ each: true })
+  days?: number[];
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(6)
+  sessionsPerCourse?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(6)
+  @Max(18)
+  startHour?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(8)
+  @Max(22)
+  endHour?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(30)
+  @Max(180)
+  slotMinutes?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(11)
+  @Max(16)
+  lunchHour?: number | null;
+
+  @IsOptional()
+  @IsString()
+  departmentCode?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  replaceExisting?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  dryRun?: boolean;
 }
 
 @ApiTags('staff')
@@ -269,6 +342,204 @@ export class StaffController {
     });
   }
 
+  /**
+   * Automatically generates a conflict-free weekly timetable across rooms, faculty, and sections.
+   * Defaults to dryRun=true so admins/HODs can preview before committing to PostgreSQL.
+   */
+  @Post('timetable/generate')
+  @RequirePermissions('attendance:write')
+  @ApiQuery({ name: 'tenant', required: false })
+  async autoGenerateTimetable(
+    @Body() dto: AutoGenerateTimetableDto,
+    @CurrentActor() actor: AuthActor | undefined,
+    @Req() req: Request & { requestId?: string },
+    @Query('tenant') tenantSlug?: string,
+  ) {
+    const tier = resolveAccessTier(actor);
+    if (tier !== 'admin' && tier !== 'hod') {
+      throw new ForbiddenException({
+        code: 'TIMETABLE_GENERATE_RESTRICTED',
+        message: 'Only administrators and HODs can auto-generate timetables.',
+      });
+    }
+    const startHour = dto.startHour ?? 9;
+    const endHour = dto.endHour ?? 16;
+    if (endHour <= startHour) {
+      throw new BadRequestException({
+        code: 'INVALID_TIME_RANGE',
+        message: 'endHour must be greater than startHour.',
+      });
+    }
+
+    const dryRun = dto.dryRun ?? true;
+    const replaceExisting = dto.replaceExisting ?? false;
+    const tenant = await this.tenants.resolveActiveTenant(tenantSlug);
+    const deptIds = getActorDepartmentIds(actor);
+    const deptFilter = dto.departmentCode?.trim().toUpperCase();
+
+    return this.prisma.withTenant(tenant.id, async (tx) => {
+      const [allOfferings, allStaff, assignedRows, existingRows] = await Promise.all([
+        tx.courseOffering.findMany({
+          where: {
+            tenantId: tenant.id,
+            ...(tier === 'hod'
+              ? { course: { programme: { departmentId: { in: deptIds } } } }
+              : deptFilter
+                ? { course: { programme: { department: { code: deptFilter } } } }
+                : {}),
+          },
+          include: {
+            course: {
+              include: {
+                programme: { include: { department: { select: { id: true, code: true } } } },
+              },
+            },
+            section: { select: { code: true } },
+          },
+          orderBy: { createdAt: 'asc' },
+        }),
+        tx.staffProfile.findMany({
+          where: { tenantId: tenant.id, isActive: true },
+          include: { department: { select: { id: true, code: true } } },
+          orderBy: { employeeCode: 'asc' },
+        }),
+        tx.$queryRawUnsafe<Array<{ courseOfferingId: string; fullName: string }>>(
+          `SELECT fa."courseOfferingId", sp."fullName"
+           FROM "FacultyAssignment" fa
+           JOIN "StaffProfile" sp ON sp."id" = fa."staffId"
+           WHERE fa."tenantId" = $1`,
+          tenant.id,
+        ),
+        tx.timetableSlot.findMany({
+          where: { tenantId: tenant.id },
+          include: {
+            courseOffering: {
+              include: {
+                course: {
+                  include: {
+                    programme: { include: { department: { select: { id: true, code: true } } } },
+                  },
+                },
+                section: { select: { code: true } },
+              },
+            },
+          },
+        }),
+      ]);
+
+      if (allOfferings.length === 0) {
+        throw new BadRequestException({
+          code: 'NO_OFFERINGS_FOUND',
+          message: 'No active course offerings matched this scope. Add subjects under Depts & Degrees first.',
+        });
+      }
+
+      const assignedMap = new Map<string, string>();
+      for (const row of assignedRows) {
+        if (!assignedMap.has(row.courseOfferingId)) {
+          assignedMap.set(row.courseOfferingId, row.fullName);
+        }
+      }
+
+      // Track load per faculty for fair fallback assignment when an offering has no FacultyAssignment yet
+      const staffLoad = new Map<string, number>();
+      const generatorOfferings: GeneratorOffering[] = allOfferings.map((o) => {
+        const deptId = o.course.programme.department.id;
+        const deptCode = o.course.programme.department.code;
+        let facultyName = assignedMap.get(o.id);
+        if (!facultyName) {
+          const deptStaff = allStaff.filter((s) => s.department.id === deptId);
+          const pool = deptStaff.length > 0 ? deptStaff : allStaff;
+          if (pool.length > 0) {
+            const chosen = [...pool].sort(
+              (a, b) => (staffLoad.get(a.fullName) ?? 0) - (staffLoad.get(b.fullName) ?? 0),
+            )[0];
+            facultyName = chosen.fullName;
+          } else {
+            facultyName = `${deptCode} Faculty`;
+          }
+        }
+        staffLoad.set(facultyName, (staffLoad.get(facultyName) ?? 0) + 1);
+        return {
+          courseOfferingId: o.id,
+          courseCode: o.course.code,
+          courseTitle: o.course.title,
+          sectionCode: o.section.code,
+          departmentCode: deptCode,
+          facultyName,
+        };
+      });
+
+      const targetOfferingIds = new Set(allOfferings.map((o) => o.id));
+      const slotsToKeep = replaceExisting
+        ? existingRows.filter((s) => !targetOfferingIds.has(s.courseOfferingId))
+        : existingRows;
+
+      const plan = generateConflictFreeTimetable({
+        offerings: generatorOfferings,
+        existingSlots: slotsToKeep.map((s) => ({
+          dayOfWeek: s.dayOfWeek,
+          startTime: s.startTime,
+          endTime: s.endTime,
+          room: s.room,
+          facultyName: s.facultyName,
+          sectionKey: `${s.courseOffering.course.programme.department.code.toUpperCase()}::${s.courseOffering.section.code.toUpperCase()}`,
+        })),
+        rooms: dto.rooms,
+        days: dto.days,
+        sessionsPerCourse: dto.sessionsPerCourse ?? 3,
+        startHour,
+        endHour,
+        slotMinutes: dto.slotMinutes ?? 60,
+        lunchHour: dto.lunchHour === undefined ? 13 : dto.lunchHour,
+      });
+
+      if (!dryRun) {
+        if (replaceExisting) {
+          await tx.timetableSlot.deleteMany({
+            where: { tenantId: tenant.id, courseOfferingId: { in: [...targetOfferingIds] } },
+          });
+        }
+        if (plan.generated.length > 0) {
+          await tx.timetableSlot.createMany({
+            data: plan.generated.map((s) => ({
+              tenantId: tenant.id,
+              courseOfferingId: s.courseOfferingId,
+              dayOfWeek: s.dayOfWeek,
+              startTime: s.startTime,
+              endTime: s.endTime,
+              room: s.room,
+              facultyName: s.facultyName,
+            })),
+            skipDuplicates: true,
+          });
+        }
+
+        await this.audit.record(tx, {
+          tenantId: tenant.id,
+          actorId: actor?.userId,
+          action: 'TIMETABLE_AUTO_GENERATED',
+          entityType: 'TimetableSlot',
+          entityId: tenant.id,
+          metadata: {
+            replaceExisting,
+            placedSessions: plan.stats.placedSessions,
+            unplacedSessions: plan.stats.unplacedSessions,
+            rooms: dto.rooms.length,
+            departmentFilter: deptFilter ?? (tier === 'hod' ? 'HOD_DEPT' : 'ALL'),
+          },
+          requestId: req.requestId,
+        });
+      }
+
+      return {
+        dryRun,
+        replaceExisting,
+        ...plan,
+      };
+    });
+  }
+
   @Get('leave-requests')
   @RequirePermissions('overview:read')
   @ApiQuery({ name: 'tenant', required: false })
@@ -442,5 +713,23 @@ export class StaffController {
     });
 
     return { ok: removed, id };
+  }
+
+  @Delete(':id')
+  @RequirePermissions('tenant:manage')
+  @ApiQuery({ name: 'tenant', required: false })
+  remove(
+    @Param('id') id: string,
+    @CurrentActor() actor: AuthActor | undefined,
+    @Req() req: Request & { requestId?: string },
+    @Query('tenant') tenant?: string,
+  ) {
+    if (actor && !isSuperAdmin(actor)) {
+      throw new ForbiddenException({
+        code: 'SUPER_ADMIN_ONLY',
+        message: 'Only administrators can delete faculty records.',
+      });
+    }
+    return this.staff.remove(id, actor?.userId, req.requestId, tenant);
   }
 }

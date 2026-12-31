@@ -2,21 +2,47 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { formatMinorUnits } from '@ckmos/design-tokens';
 import type { FeeInvoiceDto, StudentSummaryDto } from '@ckmos/shared-types';
 import { AppShell } from '@/components/AppShell';
+import { Button } from '@/components/Button';
 import { StatCard } from '@/components/StatCard';
-import { fetchInvoices, fetchStudentById } from '@/lib/api';
+import { deleteStudentApi, fetchInvoices, fetchStudentById } from '@/lib/api';
+import { useAuth } from '@/lib/auth';
 
 export default function StudentProfilePage() {
   const params = useParams<{ id: string }>();
+  const router = useRouter();
+  const { session } = useAuth();
+  const isSuperAdmin = Boolean(
+    session?.portal === 'admin' && session?.user.roles?.includes('SUPER_ADMIN'),
+  );
   const studentId = typeof params?.id === 'string' ? params.id : '';
 
   const [student, setStudent] = useState<StudentSummaryDto | null>(null);
   const [invoices, setInvoices] = useState<FeeInvoiceDto[]>([]);
   const [loading, setLoading] = useState(true);
+  const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  async function handleDelete() {
+    if (!student || !isSuperAdmin) return;
+    const confirmed = window.confirm(
+      `Delete student "${student.fullName}" (${student.registrationNumber})? Their active ID card will be revoked.`,
+    );
+    if (!confirmed) return;
+
+    setDeleting(true);
+    setError(null);
+    const res = await deleteStudentApi(student.id);
+    setDeleting(false);
+    if (res.ok) {
+      router.push('/students');
+    } else {
+      setError(res.error);
+    }
+  }
 
   useEffect(() => {
     if (!studentId) return;
@@ -84,7 +110,18 @@ export default function StudentProfilePage() {
                 <span className="ck-label">
                   Student Profile · {student.departmentCode} · {student.programmeCode}
                 </span>
-                <span className="ck-badge">{student.status}</span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <span className="ck-badge">{student.status}</span>
+                  {isSuperAdmin && (
+                    <Button
+                      variant="secondary"
+                      disabled={deleting}
+                      onClick={() => void handleDelete()}
+                    >
+                      {deleting ? 'Deleting…' : 'Delete student'}
+                    </Button>
+                  )}
+                </div>
               </div>
               <h1 className="ck-headline" style={{ margin: 0 }}>
                 {student.fullName}

@@ -1518,6 +1518,33 @@ export async function createStudentApi(payload: {
   }
 }
 
+export async function deleteStudentApi(id: string): Promise<
+  | {
+      ok: true;
+      data: {
+        id: string;
+        registrationNumber: string;
+        fullName: string;
+        deleted: true;
+        revokedIdCards: number;
+      };
+    }
+  | { ok: false; error: string }
+> {
+  try {
+    const res = await apiFetch(`${API_BASE}/students/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true, data: await res.json() };
+  } catch {
+    return { ok: false, error: 'Network error while deleting student.' };
+  }
+}
+
 export async function fetchProgrammes(): Promise<
   { ok: true; data: ProgrammeDto[] } | { ok: false; error: string }
 > {
@@ -1550,6 +1577,33 @@ export async function createStaffApi(payload: {
     return { ok: true, data: (await res.json()) as StaffProfileDto };
   } catch {
     return { ok: false, error: 'Network error while adding faculty member.' };
+  }
+}
+
+export async function deleteStaffApi(id: string): Promise<
+  | {
+      ok: true;
+      data: {
+        id: string;
+        employeeCode: string;
+        fullName: string;
+        deleted: true;
+        revokedIdCards: number;
+      };
+    }
+  | { ok: false; error: string }
+> {
+  try {
+    const res = await apiFetch(`${API_BASE}/staff/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true, data: await res.json() };
+  } catch {
+    return { ok: false, error: 'Network error while deleting faculty member.' };
   }
 }
 
@@ -1603,6 +1657,67 @@ export async function deleteTimetableSlotApi(
     return { ok: true };
   } catch {
     return { ok: false, error: 'Network error while removing timetable slot.' };
+  }
+}
+
+export interface AutoTimetableResult {
+  dryRun: boolean;
+  replaceExisting: boolean;
+  generated: Array<{
+    courseOfferingId: string;
+    courseCode: string;
+    courseTitle: string;
+    sectionCode: string;
+    departmentCode: string;
+    dayOfWeek: number;
+    startTime: string;
+    endTime: string;
+    room: string;
+    facultyName: string;
+  }>;
+  unplaced: Array<{
+    courseOfferingId: string;
+    courseCode: string;
+    sectionCode: string;
+    facultyName: string;
+    sessionNumber: number;
+    reason: string;
+  }>;
+  periods: Array<{ startTime: string; endTime: string }>;
+  stats: {
+    offeringsConsidered: number;
+    requestedSessions: number;
+    placedSessions: number;
+    unplacedSessions: number;
+    conflictFree: boolean;
+  };
+}
+
+export async function autoGenerateTimetableApi(payload: {
+  rooms: string[];
+  days: number[];
+  sessionsPerCourse: number;
+  startHour: number;
+  endHour: number;
+  slotMinutes: number;
+  lunchHour: number | null;
+  departmentCode?: string;
+  replaceExisting: boolean;
+  dryRun: boolean;
+}): Promise<{ ok: true; data: AutoTimetableResult } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/staff/timetable/generate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true, data: (await res.json()) as AutoTimetableResult };
+  } catch {
+    return { ok: false, error: 'Network error while auto-generating timetable.' };
   }
 }
 

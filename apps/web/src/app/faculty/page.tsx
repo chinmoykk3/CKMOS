@@ -14,10 +14,12 @@ import { AppShell } from '@/components/AppShell';
 import { Button } from '@/components/Button';
 import { FacultyAssignmentsCard } from '@/components/FacultyAssignmentsCard';
 import { StatCard } from '@/components/StatCard';
+import { TimetableGeneratorCard } from '@/components/TimetableGeneratorCard';
 import {
   createLeaveRequestApi,
   createStaffApi,
   createTimetableSlotApi,
+  deleteStaffApi,
   deleteTimetableSlotApi,
   fetchCourseOfferings,
   fetchDepartments,
@@ -40,10 +42,12 @@ const DAY_LABELS: Record<number, string> = {
 export default function FacultyPage() {
   const { session } = useAuth();
   const isAdmin = session?.portal === 'admin';
+  const isSuperAdmin = Boolean(isAdmin && session?.user.roles?.includes('SUPER_ADMIN'));
   const isHod =
     !isAdmin &&
     Boolean(session?.user.isHod || session?.user.roles?.includes('HOD'));
   const canManageAssignments = isAdmin || isHod;
+  const [deletingStaffId, setDeletingStaffId] = useState<string | null>(null);
   const [staff, setStaff] = useState<StaffProfileDto[]>([]);
   const [departments, setDepartments] = useState<DepartmentDto[]>([]);
   const [offerings, setOfferings] = useState<CourseOfferingDto[]>([]);
@@ -153,6 +157,32 @@ export default function FacultyPage() {
       setError(res.error);
     }
     setSaving(false);
+  }
+
+  async function handleDeleteStaff(member: StaffProfileDto) {
+    if (!isSuperAdmin) return;
+    const confirmed = window.confirm(
+      `Delete faculty member "${member.fullName}" (${member.employeeCode})? Their active ID card will be revoked and subject assignments removed.`,
+    );
+    if (!confirmed) return;
+
+    setDeletingStaffId(member.id);
+    setError(null);
+    setFeedback(null);
+    const res = await deleteStaffApi(member.id);
+    setDeletingStaffId(null);
+    if (res.ok) {
+      const revokedSuffix =
+        res.data.revokedIdCards > 0
+          ? ` Revoked ${res.data.revokedIdCards} active ID card(s).`
+          : '';
+      setFeedback(
+        `Deleted faculty member "${res.data.fullName}" (${res.data.employeeCode}).${revokedSuffix}`,
+      );
+      await loadAll();
+    } else {
+      setError(res.error);
+    }
   }
 
   async function handleAddTimetableSlot(e: React.FormEvent) {
@@ -384,6 +414,13 @@ export default function FacultyPage() {
         )}
 
         <div className="ck-label" style={{ marginBottom: 8 }}>Weekly Teaching Timetable</div>
+        {canManageAssignments && (
+          <TimetableGeneratorCard
+            isAdmin={isAdmin}
+            departments={departments}
+            onApplied={() => void loadAll()}
+          />
+        )}
         {canManageAssignments && (
           <form
             onSubmit={(e) => void handleAddTimetableSlot(e)}
@@ -646,20 +683,21 @@ export default function FacultyPage() {
                 <th>Department</th>
                 <th>Designation</th>
                 <th>Status</th>
+                {isSuperAdmin && <th>Action</th>}
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 Array.from({ length: 5 }).map((_, idx) => (
                   <tr key={idx}>
-                    <td colSpan={5}>
+                    <td colSpan={isSuperAdmin ? 6 : 5}>
                       <div className="ck-skeleton" style={{ height: 20, width: '100%', borderRadius: 6 }} />
                     </td>
                   </tr>
                 ))
               ) : staff.length === 0 ? (
                 <tr>
-                  <td colSpan={5} style={{ padding: 24 }}>
+                  <td colSpan={isSuperAdmin ? 6 : 5} style={{ padding: 24 }}>
                     No faculty records matched. Run <span className="ck-mono-id">pnpm db:seed</span> or add your first teacher above.
                   </td>
                 </tr>
@@ -678,6 +716,17 @@ export default function FacultyPage() {
                         {member.isActive ? 'ACTIVE' : 'INACTIVE'}
                       </span>
                     </td>
+                    {isSuperAdmin && (
+                      <td>
+                        <Button
+                          variant="secondary"
+                          disabled={deletingStaffId === member.id}
+                          onClick={() => void handleDeleteStaff(member)}
+                        >
+                          {deletingStaffId === member.id ? 'Deleting…' : 'Delete'}
+                        </Button>
+                      </td>
+                    )}
                   </tr>
                 ))
               )}

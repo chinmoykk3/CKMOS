@@ -320,4 +320,98 @@ export class StudentsService {
       };
     });
   }
+
+  async remove(
+    id: string,
+    actorId?: string,
+    requestId?: string,
+    tenantSlug?: string,
+  ): Promise<{ id: string; registrationNumber: string; fullName: string; deleted: true; revokedIdCards: number }> {
+    const tenant = await this.tenants.resolveActiveTenant(tenantSlug);
+    return this.prisma.withTenant(tenant.id, async (tx) => {
+      const student = await tx.student.findFirst({
+        where: { id, tenantId: tenant.id },
+        include: {
+          _count: {
+            select: {
+              attendanceRecords: true,
+              invoices: true,
+              marksEntries: true,
+            },
+          },
+        },
+      });
+      if (!student) {
+        throw new NotFoundException({
+          code: 'STUDENT_NOT_FOUND',
+          message: 'Student record was not found in this institution.',
+        });
+      }
+
+      const [concessionRows, refundRows] = await Promise.all([
+        tx.$queryRaw<Array<{ count: number }>>`
+          SELECT COUNT(*)::int AS count FROM "Concession"
+          WHERE "tenantId" = ${tenant.id} AND "studentId" = ${student.id}
+        `,
+        tx.$queryRaw<Array<{ count: number }>>`
+          SELECT COUNT(*)::int AS count FROM "Refund"
+          WHERE "tenantId" = ${tenant.id} AND "studentId" = ${student.id}
+        `,
+      ]);
+      const concessionCount = concessionRows[0]?.count ?? 0;
+      const refundCount = refundRows[0]?.count ?? 0;
+
+      const blockers: string[] = [];
+      if (student._count.invoices > 0) blockers.push(`${student._count.invoices} fee invoice(s)`);
+      if (concessionCount > 0) blockers.push(`${concessionCount} concession(s)`);
+      if (refundCount > 0) blockers.push(`${refundCount} refund(s)`);
+      if (student._count.attendanceRecords > 0) {
+        blockers.push(`${student._count.attendanceRecords} attendance record(s)`);
+      }
+      if (student._count.marksEntries > 0) {
+        blockers.push(`${student._count.marksEntries} exam marks entry(s)`);
+      }
+
+      if (blockers.length > 0) {
+        throw new ConflictException({
+          code: 'STUDENT_HAS_RECORDS',
+          message: `Cannot delete ${student.registrationNumber} (${student.fullName}) because ${blockers.join(', ')} are linked. Official financial and academic records are retained for audit.`,
+        });
+      }
+
+      const revokedIdCards = await tx.$executeRaw`
+        UPDATE "IdCard"
+        SET "status" = 'REVOKED'
+        WHERE "tenantId" = ${tenant.id}
+          AND "holderType" = 'STUDENT'
+          AND "holderId" = ${student.id}
+          AND "status" = 'ACTIVE'
+      `;
+
+      await tx.student.delete({ where: { id: student.id } });
+
+      await this.audit.record(tx, {
+        tenantId: tenant.id,
+        actorId,
+        action: 'STUDENT_DELETED',
+        entityType: 'Student',
+        entityId: student.id,
+        metadata: {
+          registrationNumber: student.registrationNumber,
+          fullName: student.fullName,
+          email: student.email,
+          revokedIdCards,
+        },
+        requestId,
+      });
+
+      return {
+        id: student.id,
+        registrationNumber: student.registrationNumber,
+        fullName: student.fullName,
+        deleted: true,
+        revokedIdCards,
+      };
+    });
+  }
 }

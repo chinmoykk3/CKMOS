@@ -1,4 +1,4 @@
-import { Body, Controller, ForbiddenException, Get, Param, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, Param, Post, Query, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiQuery, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import type {
@@ -8,6 +8,7 @@ import type {
 } from '@ckmos/shared-types';
 import { CurrentActor, RequirePermissions } from '../auth/auth.decorators';
 import type { AuthActor } from '../auth/rbac.policy';
+import { isSuperAdmin } from '../auth/scope-filter';
 import {
   BulkImportStudentsDto,
   CreateStudentDto,
@@ -76,5 +77,23 @@ export class StudentsController {
     @Query('tenant') tenant?: string,
   ): Promise<StudentSummaryDto> {
     return this.students.create(dto, req.requestId, tenant);
+  }
+
+  @Delete(':id')
+  @RequirePermissions('tenant:manage')
+  @ApiQuery({ name: 'tenant', required: false })
+  remove(
+    @Param('id') id: string,
+    @CurrentActor() actor: AuthActor | undefined,
+    @Req() req: Request & { requestId?: string },
+    @Query('tenant') tenant?: string,
+  ) {
+    if (actor && !isSuperAdmin(actor)) {
+      throw new ForbiddenException({
+        code: 'SUPER_ADMIN_ONLY',
+        message: 'Only administrators can delete student records.',
+      });
+    }
+    return this.students.remove(id, actor?.userId, req.requestId, tenant);
   }
 }

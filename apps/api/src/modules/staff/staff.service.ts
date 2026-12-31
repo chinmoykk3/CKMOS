@@ -394,4 +394,70 @@ export class StaffService {
       };
     });
   }
+
+  async remove(
+    id: string,
+    actorId?: string,
+    requestId?: string,
+    tenantSlug?: string,
+  ): Promise<{ id: string; employeeCode: string; fullName: string; deleted: true; revokedIdCards: number }> {
+    const tenant = await this.tenants.resolveActiveTenant(tenantSlug);
+    return this.prisma.withTenant(tenant.id, async (tx) => {
+      const member = await tx.staffProfile.findFirst({
+        where: { id, tenantId: tenant.id },
+      });
+      if (!member) {
+        throw new NotFoundException({
+          code: 'STAFF_NOT_FOUND',
+          message: 'Faculty member was not found in this institution.',
+        });
+      }
+
+      const payrollRows = await tx.$queryRaw<Array<{ count: number }>>`
+        SELECT COUNT(*)::int AS count FROM "PayrollSlip"
+        WHERE "tenantId" = ${tenant.id} AND "staffId" = ${member.id}
+      `;
+      const payrollCount = payrollRows[0]?.count ?? 0;
+      if (payrollCount > 0) {
+        throw new ConflictException({
+          code: 'STAFF_HAS_PAYROLL',
+          message: `Cannot delete ${member.employeeCode} (${member.fullName}) because ${payrollCount} payroll slip(s) are linked. Payroll history is retained for audit.`,
+        });
+      }
+
+      const revokedIdCards = await tx.$executeRaw`
+        UPDATE "IdCard"
+        SET "status" = 'REVOKED'
+        WHERE "tenantId" = ${tenant.id}
+          AND "holderType" IN ('FACULTY', 'HOD')
+          AND "holderId" = ${member.id}
+          AND "status" = 'ACTIVE'
+      `;
+
+      await tx.staffProfile.delete({ where: { id: member.id } });
+
+      await this.audit.record(tx, {
+        tenantId: tenant.id,
+        actorId,
+        action: 'STAFF_DELETED',
+        entityType: 'StaffProfile',
+        entityId: member.id,
+        metadata: {
+          employeeCode: member.employeeCode,
+          fullName: member.fullName,
+          email: member.email,
+          revokedIdCards,
+        },
+        requestId,
+      });
+
+      return {
+        id: member.id,
+        employeeCode: member.employeeCode,
+        fullName: member.fullName,
+        deleted: true,
+        revokedIdCards,
+      };
+    });
+  }
 }

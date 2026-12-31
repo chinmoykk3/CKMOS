@@ -4,6 +4,7 @@ import type { AuthActor } from './rbac.policy';
 import {
   canAccessCourseOffering,
   getActorDepartmentIds,
+  isSuperAdmin,
   resolveAccessTier,
 } from './scope-filter';
 
@@ -68,4 +69,15 @@ test('canAccessCourseOffering restricts faculty to assigned subjects and HOD to 
     }),
     false,
   );
+});
+
+test('isSuperAdmin allows strictly SUPER_ADMIN role only', () => {
+  assert.equal(isSuperAdmin(makeActor({ roles: ['SUPER_ADMIN'] })), true);
+  assert.equal(isSuperAdmin(makeActor({ roles: ['REGISTRAR'] })), false);
+  assert.equal(isSuperAdmin(makeActor({ roles: ['FINANCE_OFFICER'] })), false);
+  assert.equal(isSuperAdmin(makeActor({ roles: ['HOD', 'FACULTY'] })), false);
+  assert.equal(isSuperAdmin(makeActor({ roles: ['FACULTY'] })), false);
+  assert.equal(isSuperAdmin(makeActor({ roles: ['STUDENT'] })), false);
+  assert.equal(isSuperAdmin(makeActor({ roles: ['PLATFORM_OPERATOR'] })), false);
+  assert.equal(isSuperAdmin(undefined), false);
 });

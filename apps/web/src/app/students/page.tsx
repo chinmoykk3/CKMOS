@@ -13,6 +13,7 @@ import { Button } from '@/components/Button';
 import {
   bulkImportStudentsApi,
   createStudentApi,
+  deleteStudentApi,
   fetchDepartments,
   fetchProgrammes,
   fetchStudents,
@@ -30,6 +31,8 @@ const SAMPLE_CSV = [
 export default function StudentsPage() {
   const { session } = useAuth();
   const isAdmin = session?.portal === 'admin';
+  const isSuperAdmin = Boolean(isAdmin && session?.user.roles?.includes('SUPER_ADMIN'));
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [items, setItems] = useState<StudentSummaryDto[]>([]);
   const [search, setSearch] = useState('');
   const [department, setDepartment] = useState('');
@@ -145,6 +148,32 @@ export default function StudentsPage() {
       setNewEmail('');
       setAutoAllotStudentId(true);
       setShowAddStudent(false);
+      await loadPage({ reset: true });
+    } else {
+      setError(res.error);
+    }
+  }
+
+  async function handleDeleteStudent(student: StudentSummaryDto) {
+    if (!isSuperAdmin) return;
+    const confirmed = window.confirm(
+      `Delete student "${student.fullName}" (${student.registrationNumber})? Their active ID card will be revoked.`,
+    );
+    if (!confirmed) return;
+
+    setDeletingId(student.id);
+    setError(null);
+    setCreateNotice(null);
+    const res = await deleteStudentApi(student.id);
+    setDeletingId(null);
+    if (res.ok) {
+      const revokedSuffix =
+        res.data.revokedIdCards > 0
+          ? ` Revoked ${res.data.revokedIdCards} active ID card(s).`
+          : '';
+      setCreateNotice(
+        `Deleted student "${res.data.fullName}" (${res.data.registrationNumber}).${revokedSuffix}`,
+      );
       await loadPage({ reset: true });
     } else {
       setError(res.error);
@@ -516,20 +545,21 @@ export default function StudentsPage() {
                 <th className="num">Sem</th>
                 <th className="num">Attendance</th>
                 <th>Status</th>
+                {isSuperAdmin && <th>Action</th>}
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 Array.from({ length: 6 }).map((_, idx) => (
                   <tr key={idx}>
-                    <td colSpan={6}>
+                    <td colSpan={isSuperAdmin ? 7 : 6}>
                       <div className="ck-skeleton" style={{ height: 20, width: '100%', borderRadius: 6 }} />
                     </td>
                   </tr>
                 ))
               ) : items.length === 0 ? (
                 <tr>
-                  <td colSpan={6} style={{ padding: 28 }}>
+                  <td colSpan={isSuperAdmin ? 7 : 6} style={{ padding: 28 }}>
                     {error
                       ? 'Start the API and PostgreSQL, then select Refresh.'
                       : 'No students matched this filter. Clear filters or import your first student batch.'}
@@ -570,6 +600,17 @@ export default function StudentsPage() {
                       <td>
                         <span className="ck-badge">{s.status}</span>
                       </td>
+                      {isSuperAdmin && (
+                        <td>
+                          <Button
+                            variant="secondary"
+                            disabled={deletingId === s.id}
+                            onClick={() => void handleDeleteStudent(s)}
+                          >
+                            {deletingId === s.id ? 'Deleting…' : 'Delete'}
+                          </Button>
+                        </td>
+                      )}
                     </tr>
                   );
                 })
