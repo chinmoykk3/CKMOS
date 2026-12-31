@@ -84,6 +84,26 @@ class UpdateDegreeDto {
   durationYrs?: number;
 }
 
+class UpdateCourseDto {
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  @MaxLength(160)
+  title?: string;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0.5)
+  @Max(12)
+  credits?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(12)
+  semester?: number;
+}
+
 class CreateDegreeDto {
   @IsString()
   @MinLength(2)
@@ -403,6 +423,57 @@ export class InstitutionController {
         campusCode: updated.campus.code,
         campusName: updated.campus.name,
       };
+    });
+  }
+
+  @Delete('departments/:id')
+  @RequirePermissions('tenant:manage')
+  @ApiQuery({ name: 'tenant', required: false })
+  async deleteDepartment(
+    @Param('id') id: string,
+    @CurrentActor() actor: AuthActor | undefined,
+    @Req() req: Request & { requestId?: string },
+    @Query('tenant') tenantSlug?: string,
+  ) {
+    this.assertAdmin(actor);
+    const tenant = await this.tenants.resolveActiveTenant(tenantSlug);
+    return this.prisma.withTenant(tenant.id, async (tx) => {
+      const existing = await tx.department.findFirst({
+        where: { id, tenantId: tenant.id },
+        include: {
+          _count: { select: { students: true, staff: true, programmes: true } },
+        },
+      });
+      if (!existing) {
+        throw new NotFoundException({ code: 'DEPARTMENT_NOT_FOUND', message: 'Department not found.' });
+      }
+      if (
+        existing._count.students > 0 ||
+        existing._count.staff > 0 ||
+        existing._count.programmes > 0
+      ) {
+        throw new ConflictException({
+          code: 'DEPARTMENT_IN_USE',
+          message: `Cannot delete ${existing.code} while ${existing._count.students} student(s), ${existing._count.staff} staff member(s), or ${existing._count.programmes} degree(s) are linked.`,
+        });
+      }
+
+      await tx.scopeGrant.deleteMany({
+        where: { tenantId: tenant.id, scopeType: 'DEPARTMENT', scopeId: existing.id },
+      });
+      await tx.department.delete({ where: { id: existing.id } });
+
+      await this.audit.record(tx, {
+        tenantId: tenant.id,
+        actorId: actor?.userId,
+        action: 'DEPARTMENT_DELETED',
+        entityType: 'Department',
+        entityId: existing.id,
+        metadata: { code: existing.code, name: existing.name },
+        requestId: req.requestId,
+      });
+
+      return { id: existing.id, code: existing.code, deleted: true };
     });
   }
 
@@ -776,6 +847,65 @@ export class InstitutionController {
     });
   }
 
+  @Patch('courses/:id')
+  @RequirePermissions('tenant:manage')
+  @ApiQuery({ name: 'tenant', required: false })
+  async updateCourse(
+    @Param('id') id: string,
+    @Body() dto: UpdateCourseDto,
+    @CurrentActor() actor: AuthActor | undefined,
+    @Req() req: Request & { requestId?: string },
+    @Query('tenant') tenantSlug?: string,
+  ) {
+    this.assertAdmin(actor);
+    const tenant = await this.tenants.resolveActiveTenant(tenantSlug);
+    return this.prisma.withTenant(tenant.id, async (tx) => {
+      const existing = await tx.course.findFirst({
+        where: { id, tenantId: tenant.id },
+      });
+      if (!existing) {
+        throw new NotFoundException({ code: 'COURSE_NOT_FOUND', message: 'Course not found.' });
+      }
+      const data: Record<string, unknown> = {};
+      if (dto.title !== undefined) data.title = dto.title.trim();
+      if (dto.credits !== undefined) data.credits = dto.credits;
+      if (dto.semester !== undefined) data.semester = dto.semester;
+      if (Object.keys(data).length === 0) {
+        throw new BadRequestException({ code: 'NO_CHANGES_SUPPLIED', message: 'Provide at least one course field to update.' });
+      }
+      const updated = await tx.course.update({
+        where: { id: existing.id },
+        data,
+        include: { programme: { select: { code: true, department: { select: { code: true } } } } },
+      });
+      await this.audit.record(tx, {
+        tenantId: tenant.id,
+        actorId: actor?.userId,
+        action: 'COURSE_UPDATED',
+        entityType: 'Course',
+        entityId: updated.id,
+        metadata: {
+          code: updated.code,
+          previousTitle: existing.title,
+          nextTitle: updated.title,
+          credits: Number(updated.credits),
+          semester: updated.semester,
+        },
+        requestId: req.requestId,
+      });
+      return {
+        id: updated.id,
+        code: updated.code,
+        title: updated.title,
+        credits: Number(updated.credits),
+        semester: updated.semester,
+        programmeId: updated.programmeId,
+        programmeCode: updated.programme.code,
+        departmentCode: updated.programme.department.code,
+      };
+    });
+  }
+
   @Delete('courses/:id')
   @RequirePermissions('tenant:manage')
   @ApiQuery({ name: 'tenant', required: false })
@@ -889,6 +1019,90 @@ export class InstitutionController {
           };
         }),
       };
+    });
+  }
+
+  /**
+   * Unassigns an HOD from a department while preserving their StaffProfile and faculty access.
+   */
+  @Delete('hods/:userId/:departmentId')
+  @RequirePermissions('tenant:manage')
+  @ApiQuery({ name: 'tenant', required: false })
+  async unassignHod(
+    @Param('userId') userId: string,
+    @Param('departmentId') departmentId: string,
+    @CurrentActor() actor: AuthActor | undefined,
+    @Req() req: Request & { requestId?: string },
+    @Query('tenant') tenantSlug?: string,
+  ) {
+    this.assertAdmin(actor);
+    const tenant = await this.tenants.resolveActiveTenant(tenantSlug);
+    return this.prisma.withTenant(tenant.id, async (tx) => {
+      const membership = await tx.userMembership.findFirst({
+        where: { tenantId: tenant.id, userId },
+        include: {
+          user: { select: { email: true, displayName: true } },
+          userRoles: { include: { role: { select: { id: true, code: true } } } },
+        },
+      });
+      if (!membership) {
+        throw new NotFoundException({ code: 'HOD_NOT_FOUND', message: 'HOD membership not found.' });
+      }
+
+      const deletedGrant = await tx.scopeGrant.deleteMany({
+        where: {
+          tenantId: tenant.id,
+          membershipId: membership.id,
+          scopeType: 'DEPARTMENT',
+          scopeId: departmentId,
+        },
+      });
+      if (deletedGrant.count === 0) {
+        throw new NotFoundException({
+          code: 'HOD_ASSIGNMENT_NOT_FOUND',
+          message: 'No HOD assignment found for that user and department.',
+        });
+      }
+
+      const remainingGrants = await tx.scopeGrant.count({
+        where: {
+          tenantId: tenant.id,
+          membershipId: membership.id,
+          scopeType: 'DEPARTMENT',
+        },
+      });
+      let hodRoleRemoved = false;
+      if (remainingGrants === 0) {
+        const hodRole = membership.userRoles.find((ur) => ur.role.code === 'HOD');
+        if (hodRole) {
+          await tx.userRole.delete({
+            where: {
+              membershipId_roleId: {
+                membershipId: membership.id,
+                roleId: hodRole.role.id,
+              },
+            },
+          });
+          hodRoleRemoved = true;
+        }
+      }
+
+      await this.audit.record(tx, {
+        tenantId: tenant.id,
+        actorId: actor?.userId,
+        action: 'HOD_UNASSIGNED',
+        entityType: 'UserMembership',
+        entityId: membership.id,
+        metadata: {
+          userId,
+          email: membership.user.email,
+          departmentId,
+          hodRoleRemoved,
+        },
+        requestId: req.requestId,
+      });
+
+      return { ok: true, userId, departmentId, hodRoleRemoved };
     });
   }
 

@@ -2277,6 +2277,42 @@ export async function fetchDegrees(): Promise<
   }
 }
 
+export async function deleteDepartmentApi(
+  id: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/institution/departments/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'Network error while deleting department.' };
+  }
+}
+
+export async function unassignHodApi(
+  userId: string,
+  departmentId: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(
+      `${API_BASE}/institution/hods/${encodeURIComponent(userId)}/${encodeURIComponent(departmentId)}`,
+      { method: 'DELETE' },
+    );
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'Network error while unassigning HOD.' };
+  }
+}
+
 export async function updateDepartmentApi(
   id: string,
   payload: { name?: string; campusId?: string },
@@ -2314,6 +2350,29 @@ export async function updateDegreeApi(
     return { ok: true, data: await res.json() };
   } catch {
     return { ok: false, error: 'Network error while updating degree.' };
+  }
+}
+
+export async function updateCourseApi(
+  id: string,
+  payload: { title?: string; credits?: number; semester?: number },
+): Promise<
+  | { ok: true; data: { id: string; code: string; title: string; credits: number; semester: number } }
+  | { ok: false; error: string }
+> {
+  try {
+    const res = await apiFetch(`${API_BASE}/institution/courses/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true, data: await res.json() };
+  } catch {
+    return { ok: false, error: 'Network error while updating course.' };
   }
 }
 

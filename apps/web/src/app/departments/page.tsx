@@ -8,11 +8,14 @@ import { useFeedback } from '@/components/FeedbackProvider';
 import {
   deleteCourseApi,
   deleteDegreeApi,
+  deleteDepartmentApi,
   fetchCourses,
   fetchDegrees,
   fetchInstitutionOverview,
   fetchStaff,
   postInstitutionJson,
+  unassignHodApi,
+  updateCourseApi,
   updateDegreeApi,
   updateDepartmentApi,
   type CampusView,
@@ -67,6 +70,10 @@ export default function DepartmentsPage() {
   const [editingDegree, setEditingDegree] = useState<DegreeAdminView | null>(null);
   const [editDegName, setEditDegName] = useState('');
   const [editDegYears, setEditDegYears] = useState('4');
+  const [editingCourse, setEditingCourse] = useState<CourseAdminView | null>(null);
+  const [editCourseTitle, setEditCourseTitle] = useState('');
+  const [editCourseCredits, setEditCourseCredits] = useState('4');
+  const [editCourseSemester, setEditCourseSemester] = useState('1');
 
   // Create Degree form
   const [degDeptId, setDegDeptId] = useState('');
@@ -198,6 +205,50 @@ export default function DepartmentsPage() {
     } else setError(res.error);
   }
 
+  async function handleDeleteDepartment(d: DepartmentAdminView) {
+    const confirmed = await confirm({
+      eyebrow: 'Admin · Delete Department',
+      title: `Delete department ${d.code}?`,
+      detail: `${d.code} · ${d.name}`,
+      message: 'Unused departments can be safely removed. Departments linked to students, staff, or degrees are automatically protected.',
+      confirmLabel: 'Delete department',
+      cancelLabel: 'Keep department',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+    const res = await deleteDepartmentApi(d.id);
+    setSaving(false);
+    if (res.ok) {
+      setNotice(`Deleted unused department ${d.code}.`);
+      await load();
+    } else setError(res.error);
+  }
+
+  async function handleUnassignHod(h: HodAdminView) {
+    const confirmed = await confirm({
+      eyebrow: 'Admin · Unassign HOD',
+      title: `Remove HOD role from ${h.displayName}?`,
+      detail: `${h.departmentCode} · ${h.email}`,
+      message: 'Their department-scoped HOD permissions will be removed, while their StaffProfile and faculty access remain intact.',
+      confirmLabel: 'Unassign HOD',
+      cancelLabel: 'Keep HOD',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+    const res = await unassignHodApi(h.userId, h.departmentId);
+    setSaving(false);
+    if (res.ok) {
+      setNotice(`Removed ${h.displayName} as HOD of ${h.departmentCode}.`);
+      await load();
+    } else setError(res.error);
+  }
+
   async function handleSaveDegreeEdit(e: React.FormEvent) {
     e.preventDefault();
     if (!editingDegree) return;
@@ -258,6 +309,25 @@ export default function DepartmentsPage() {
       setCourseCode('');
       setCourseTitle('');
       setNotice(`Added subject ${res.data.code} — ${res.data.title} (active offering ready for faculty & attendance).`);
+      await load();
+    } else setError(res.error);
+  }
+
+  async function handleSaveCourseEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingCourse) return;
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+    const res = await updateCourseApi(editingCourse.id, {
+      title: editCourseTitle.trim(),
+      credits: Math.max(0.5, Number(editCourseCredits) || editingCourse.credits),
+      semester: Math.min(12, Math.max(1, Number(editCourseSemester) || editingCourse.semester)),
+    });
+    setSaving(false);
+    if (res.ok) {
+      setNotice(`Updated subject ${res.data.code} → "${res.data.title}" (Sem ${res.data.semester} · ${res.data.credits} cr).`);
+      setEditingCourse(null);
       await load();
     } else setError(res.error);
   }
@@ -732,6 +802,52 @@ export default function DepartmentsPage() {
 
         <section className="ck-card ck-card-compact" style={{ marginBottom: 16 }}>
           <div className="ck-label">Courses / Subjects ({courses.length})</div>
+          {editingCourse && (
+            <form
+              onSubmit={(e) => void handleSaveCourseEdit(e)}
+              style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 10 }}
+            >
+              <span className="ck-badge ck-badge-mint">{editingCourse.code}</span>
+              <input
+                className="ck-input"
+                aria-label="Edit subject title"
+                value={editCourseTitle}
+                onChange={(e) => setEditCourseTitle(e.target.value)}
+                required
+                minLength={2}
+                style={{ flex: 1, minWidth: 200 }}
+              />
+              <input
+                className="ck-input ck-mono-id"
+                type="number"
+                step="0.5"
+                min={0.5}
+                max={12}
+                aria-label="Edit subject credits"
+                value={editCourseCredits}
+                onChange={(e) => setEditCourseCredits(e.target.value)}
+                style={{ width: 72 }}
+              />
+              <span className="ck-meta" style={{ fontSize: '0.72rem' }}>cr</span>
+              <input
+                className="ck-input ck-mono-id"
+                type="number"
+                min={1}
+                max={12}
+                aria-label="Edit subject semester"
+                value={editCourseSemester}
+                onChange={(e) => setEditCourseSemester(e.target.value)}
+                style={{ width: 66 }}
+              />
+              <span className="ck-meta" style={{ fontSize: '0.72rem' }}>sem</span>
+              <Button variant="primary" type="submit" disabled={saving}>
+                Save
+              </Button>
+              <Button variant="secondary" type="button" onClick={() => setEditingCourse(null)}>
+                Cancel
+              </Button>
+            </form>
+          )}
           {courses.length === 0 ? (
             <p className="ck-card-context" style={{ margin: 0 }}>No courses added yet.</p>
           ) : (
@@ -758,13 +874,26 @@ export default function DepartmentsPage() {
                       <td className="ck-mono-id">Sem {c.semester} · {c.credits} cr</td>
                       <td className="ck-mono-id">{c.offeringCount}</td>
                       <td>
-                        <Button
-                          variant="secondary"
-                          disabled={saving}
-                          onClick={() => void handleDeleteCourse(c.id, c.code)}
-                        >
-                          Delete
-                        </Button>
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                          <Button
+                            variant="secondary"
+                            onClick={() => {
+                              setEditingCourse(c);
+                              setEditCourseTitle(c.title);
+                              setEditCourseCredits(String(c.credits));
+                              setEditCourseSemester(String(c.semester));
+                            }}
+                          >
+                            Edit
+                          </Button>
+                          <Button
+                            variant="secondary"
+                            disabled={saving}
+                            onClick={() => void handleDeleteCourse(c.id, c.code)}
+                          >
+                            Delete
+                          </Button>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -836,15 +965,24 @@ export default function DepartmentsPage() {
                       <td className="ck-mono-id">{d.studentCount}</td>
                       <td className="ck-mono-id">{d.staffCount}</td>
                       <td>
-                        <Button
-                          variant="secondary"
-                          onClick={() => {
-                            setEditingDept(d);
-                            setEditDeptName(d.name);
-                          }}
-                        >
-                          Edit
-                        </Button>
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                          <Button
+                            variant="secondary"
+                            onClick={() => {
+                              setEditingDept(d);
+                              setEditDeptName(d.name);
+                            }}
+                          >
+                            Edit
+                          </Button>
+                          <Button
+                            variant="secondary"
+                            disabled={saving || d.studentCount > 0 || d.staffCount > 0 || d.programmeCount > 0}
+                            onClick={() => void handleDeleteDepartment(d)}
+                          >
+                            Delete
+                          </Button>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -869,6 +1007,7 @@ export default function DepartmentsPage() {
                     <th>Name</th>
                     <th>Department</th>
                     <th>Email</th>
+                    <th>Action</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -878,6 +1017,15 @@ export default function DepartmentsPage() {
                       <td>{h.displayName}</td>
                       <td><span className="ck-badge ck-badge-mint">{h.departmentCode}</span></td>
                       <td className="ck-mono-id">{h.email}</td>
+                      <td>
+                        <Button
+                          variant="secondary"
+                          disabled={saving}
+                          onClick={() => void handleUnassignHod(h)}
+                        >
+                          Unassign
+                        </Button>
+                      </td>
                     </tr>
                   ))}
                 </tbody>

@@ -26,10 +26,19 @@ async function main() {
   if (staffRes.status !== 200 || !Array.isArray(staffRes.body?.data)) {
     throw new Error(`Could not list staff: HTTP ${staffRes.status}`);
   }
-  const hod = staffRes.body.data.find((s: { designation: string }) => /hod/i.test(s.designation));
+  const hodsRes = await req('/institution/hods');
+  const assignedHod = Array.isArray(hodsRes.body?.data) ? hodsRes.body.data[0] : undefined;
+  const hod =
+    staffRes.body.data.find(
+      (s: { email: string; designation: string }) =>
+        (assignedHod && s.email.toLowerCase() === String(assignedHod.email).toLowerCase()) ||
+        /hod/i.test(s.designation),
+    ) ?? null;
   const fac = staffRes.body.data.find(
-    (s: { designation: string; departmentCode: string }) =>
-      !/hod/i.test(s.designation) && s.departmentCode !== hod?.departmentCode,
+    (s: { designation: string; departmentCode: string; email: string }) =>
+      (!hod || s.email.toLowerCase() !== hod.email.toLowerCase()) &&
+      !/hod/i.test(s.designation) &&
+      s.departmentCode !== hod?.departmentCode,
   );
   const otherStaff = staffRes.body.data.find((s: { id: string }) => s.id !== fac?.id);
   const offeringsRes = await req('/academics/course-offerings');
@@ -39,16 +48,18 @@ async function main() {
   const student = studentsRes.body?.data?.find(
     (s: { registrationNumber: string }) => !s.registrationNumber.includes('PERM'),
   );
-  if (!hod || !fac || !otherStaff || !firstOfferingId || !student) {
-    throw new Error('Seeded accounts (HOD, Faculty, Student, Offering) are required. Run pnpm db:seed.');
+  if (!fac || !otherStaff || !firstOfferingId || !student) {
+    throw new Error('Seeded accounts (Faculty, Student, Offering) are required. Run pnpm db:seed.');
   }
 
   // 2. Authenticate each role through its dedicated portal
-  const hLogin = await req('/auth/session', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ portal: 'faculty', identifier: hod.email }),
-  });
+  const hLogin = hod
+    ? await req('/auth/session', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ portal: 'faculty', identifier: hod.email }),
+      })
+    : null;
   const fLogin = await req('/auth/session', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -60,15 +71,23 @@ async function main() {
     body: JSON.stringify({ portal: 'student', identifier: student.email }),
   });
 
-  if (hLogin.status !== 201 || fLogin.status !== 201 || sLogin.status !== 201) {
+  if (fLogin.status !== 201 || sLogin.status !== 201) {
     console.log(
-      'NOTE: One or more accounts require a password; skipping live login assertions cleanly.',
-      { hod: hLogin.status, faculty: fLogin.status, student: sLogin.status },
+      'NOTE: Faculty or Student account requires a password; skipping live login assertions cleanly.',
+      { hod: hLogin?.status ?? 'none', faculty: fLogin.status, student: sLogin.status },
     );
     return;
   }
 
-  const hh = { Authorization: `Bearer ${hLogin.body.token}`, 'Content-Type': 'application/json' };
+  const hh =
+    hLogin && hLogin.status === 201
+      ? { Authorization: `Bearer ${hLogin.body.token}`, 'Content-Type': 'application/json' }
+      : null;
+  if (hLogin && hLogin.status !== 201) {
+    console.log(
+      `NOTE: Assigned HOD (${hod?.email}) requires a password (HTTP ${hLogin.status}); running Faculty & Student assertions.`,
+    );
+  }
   const fh = { Authorization: `Bearer ${fLogin.body.token}`, 'Content-Type': 'application/json' };
   const sh = { Authorization: `Bearer ${sLogin.body.token}`, 'Content-Type': 'application/json' };
 
@@ -80,19 +99,33 @@ async function main() {
   });
   assertEq(mismatch.status, 403, 'student -> admin portal mismatch');
 
-  // 4. HOD boundary checks (own dept faculty/students/approvals, blocked from admin ops)
-  const hStaff = await req(`/staff?limit=50&department=${fac.departmentCode}`, { headers: hh });
-  assertEq(hStaff.status, 200, 'hod list own dept staff');
-  assertEq(
-    hStaff.body.data.every((s: { departmentCode: string }) => s.departmentCode === hod.departmentCode),
-    true,
-    'hod staff cross-dept override',
-  );
-  assertEq((await req('/workflows/approvals', { headers: hh })).status, 200, 'hod approvals inbox');
-  assertEq((await req('/workflows/definitions', { headers: hh })).status, 403, 'hod blocked workflows');
-  assertEq((await req('/queue/stats', { headers: hh })).status, 403, 'hod blocked queue stats');
-  assertEq((await req('/assistant/sources', { headers: hh })).status, 403, 'hod blocked kb sources');
-  assertEq((await req('/notifications/providers', { headers: hh })).status, 403, 'hod blocked notify providers');
+  const checked: string[] = ['cross-portal-mismatch'];
+
+  // 4. HOD boundary checks (own dept faculty/students/approvals, blocked from admin ops & destructive endpoints)
+  if (hod && hh) {
+    const hStaff = await req(`/staff?limit=50&department=${fac.departmentCode}`, { headers: hh });
+    assertEq(hStaff.status, 200, 'hod list own dept staff');
+    assertEq(
+      hStaff.body.data.every((s: { departmentCode: string }) => s.departmentCode === hod.departmentCode),
+      true,
+      'hod staff cross-dept override',
+    );
+    assertEq((await req('/workflows/approvals', { headers: hh })).status, 200, 'hod approvals inbox');
+    assertEq((await req('/workflows/definitions', { headers: hh })).status, 403, 'hod blocked workflows');
+    assertEq((await req('/queue/stats', { headers: hh })).status, 403, 'hod blocked queue stats');
+    assertEq((await req('/assistant/sources', { headers: hh })).status, 403, 'hod blocked kb sources');
+    assertEq((await req('/notifications/providers', { headers: hh })).status, 403, 'hod blocked notify providers');
+    assertEq((await req(`/students/${student.id}`, { method: 'DELETE', headers: hh })).status, 403, 'hod blocked delete student');
+    assertEq((await req(`/staff/${fac.id}`, { method: 'DELETE', headers: hh })).status, 403, 'hod blocked delete staff');
+    assertEq(
+      (await req('/students/promote', { method: 'POST', headers: hh, body: JSON.stringify({ dryRun: true }) })).status,
+      403,
+      'hod blocked bulk promote',
+    );
+    checked.push('hod-dept-scoping', 'hod-admin-boundaries');
+  } else if (!hod) {
+    console.log('NOTE: No HOD account assigned in live DB; skipping HOD-specific assertions.');
+  }
 
   // 5. Regular Faculty boundary checks (self profile only, blocked from leave-for-others, assignments, approvals)
   const fStaff = await req('/staff?limit=50', { headers: fh });
@@ -128,20 +161,39 @@ async function main() {
     'faculty blocked leave for other staff',
   );
 
-  // 6. Student boundary checks (self profile & published results only)
+  // 5b. Faculty blocked from admin-only student/staff delete, update, and bulk promotion
+  assertEq((await req(`/students/${student.id}`, { method: 'DELETE', headers: fh })).status, 403, 'faculty blocked delete student');
+  assertEq(
+    (await req(`/students/${student.id}`, { method: 'PATCH', headers: fh, body: JSON.stringify({ semester: 2 }) })).status,
+    403,
+    'faculty blocked update student',
+  );
+  assertEq((await req(`/staff/${otherStaff.id}`, { method: 'DELETE', headers: fh })).status, 403, 'faculty blocked delete staff');
+  assertEq(
+    (await req('/students/promote', { method: 'POST', headers: fh, body: JSON.stringify({ dryRun: true }) })).status,
+    403,
+    'faculty blocked bulk promote',
+  );
+  checked.push('faculty-self-scoping', 'faculty-admin-only-blocked');
+
+  // 6. Student boundary checks (self profile, published results & blocked admin-only endpoints)
   assertEq((await req('/overview/summary', { headers: sh })).status, 403, 'student blocked overview');
   assertEq((await req('/students', { headers: sh })).status, 403, 'student blocked directory');
   assertEq((await req('/reports/summary', { headers: sh })).status, 403, 'student blocked reports');
   assertEq((await req('/workflows/approvals', { headers: sh })).status, 403, 'student blocked approvals');
+  assertEq((await req(`/students/${student.id}`, { method: 'DELETE', headers: sh })).status, 403, 'student blocked delete student');
+  assertEq((await req(`/staff/${fac.id}`, { method: 'DELETE', headers: sh })).status, 403, 'student blocked delete staff');
+  assertEq(
+    (await req('/students/promote', { method: 'POST', headers: sh, body: JSON.stringify({ dryRun: true }) })).status,
+    403,
+    'student blocked bulk promote',
+  );
   assertEq((await req(`/students/${sLogin.body.user.studentId}`, { headers: sh })).status, 200, 'student own profile');
   assertEq((await req('/examinations/my-results', { headers: sh })).status, 200, 'student my published results');
+  assertEq((await req('/staff/timetable', { headers: sh })).status, 200, 'student scoped timetable');
+  checked.push('student-self-scoping', 'student-admin-only-blocked');
 
-  console.log(
-    JSON.stringify({
-      status: 'PASS',
-      checked: ['cross-portal-mismatch', 'hod-dept-scoping', 'hod-admin-boundaries', 'faculty-self-scoping', 'student-self-scoping'],
-    }),
-  );
+  console.log(JSON.stringify({ status: 'PASS', checked }));
 }
 
 main().catch((err) => {
