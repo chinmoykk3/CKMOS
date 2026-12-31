@@ -17,6 +17,7 @@ Apply these scripts **in numeric order** after `prisma db push` (or Prisma schem
 | `011_id_cards_and_sequences.sql` | Creates `IdSequence` (atomic sequential ID allotment) and `IdCard` (digital/printable ID cards) with `FORCE ROW LEVEL SECURITY`. |
 | `012_placements.sql` | Creates `PlacementDrive` and `PlacementApplication` (`BIGINT` paise annual CTC/offers) with `FORCE ROW LEVEL SECURITY`. |
 | `013_events.sql` | Creates `CampusEvent` and `EventRsvp` tables for academic calendar & event RSVPs with `FORCE ROW LEVEL SECURITY`. |
+| `014_lms_assignments.sql` | Creates `Assignment` and `AssignmentSubmission` tables for LMS coursework & grading with `FORCE ROW LEVEL SECURITY`. |
 
 ## Apply all supplements in order
 

@@ -2439,3 +2439,73 @@ export async function postEventJson(path: string, payload: Record<string, unknow
     return { ok: false as const, error: 'Network error while updating calendar.' };
   }
 }
+
+export interface AssignmentView {
+  id: string;
+  courseOfferingId: string;
+  courseCode: string;
+  courseTitle: string;
+  sectionCode: string;
+  title: string;
+  instructions: string;
+  dueDate: string;
+  maxMarks: number;
+  createdByName: string;
+  submissionCount: number;
+}
+
+export interface AssignmentSubmissionView {
+  id: string;
+  assignmentId: string;
+  studentEmail: string;
+  studentName: string;
+  content: string;
+  attachmentUrl: string | null;
+  status: 'SUBMITTED' | 'LATE' | 'GRADED';
+  marksAwarded: number | null;
+  feedback: string | null;
+  submittedAt: string;
+}
+
+export async function fetchAssignments(): Promise<
+  { ok: true; data: AssignmentView[] } | { ok: false; error: string }
+> {
+  try {
+    const res = await apiFetch(`${API_BASE}/assignments`, { cache: 'no-store' });
+    if (!res.ok) return { ok: false, error: `API returned HTTP ${res.status}.` };
+    const body = (await res.json()) as { data?: AssignmentView[] };
+    return { ok: true, data: body.data ?? [] };
+  } catch {
+    return { ok: false, error: 'Network error while loading assignments.' };
+  }
+}
+
+export async function fetchAssignmentSubmissions(id: string): Promise<
+  { ok: true; data: AssignmentSubmissionView[] } | { ok: false; error: string }
+> {
+  try {
+    const res = await apiFetch(`${API_BASE}/assignments/${encodeURIComponent(id)}/submissions`, { cache: 'no-store' });
+    if (!res.ok) return { ok: false, error: `API returned HTTP ${res.status}.` };
+    const body = (await res.json()) as { data?: AssignmentSubmissionView[] };
+    return { ok: true, data: body.data ?? [] };
+  } catch {
+    return { ok: false, error: 'Network error while loading submissions.' };
+  }
+}
+
+export async function postAssignmentJson(path: string, payload: Record<string, unknown>) {
+  try {
+    const res = await apiFetch(`${API_BASE}/assignments${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false as const, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true as const, data: await res.json() };
+  } catch {
+    return { ok: false as const, error: 'Network error while updating assignment.' };
+  }
+}

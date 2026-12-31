@@ -44,11 +44,12 @@ const FACULTY_ALLOWED_PREFIXES = [
   '/id-cards',
   '/placements',
   '/calendar',
+  '/assignments',
   '/notifications',
   '/assistant',
 ];
 
-const STUDENT_ALLOWED_PREFIXES = ['/portal', '/grievances', '/library', '/campus', '/id-cards', '/placements', '/calendar', '/notifications', '/assistant'];
+const STUDENT_ALLOWED_PREFIXES = ['/portal', '/grievances', '/library', '/campus', '/id-cards', '/placements', '/calendar', '/assignments', '/notifications', '/assistant'];
 
 export function canAccessRoute(portal: PortalKind, pathname: string, isHod = false): boolean {
   if (portal === 'admin') return true;
