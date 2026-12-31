@@ -13,6 +13,8 @@ import {
   fetchInstitutionOverview,
   fetchStaff,
   postInstitutionJson,
+  updateDegreeApi,
+  updateDepartmentApi,
   type CampusView,
   type CourseAdminView,
   type DegreeAdminView,
@@ -58,6 +60,13 @@ export default function DepartmentsPage() {
   const [deptCode, setDeptCode] = useState('');
   const [deptName, setDeptName] = useState('');
   const [campusId, setCampusId] = useState('');
+
+  // Inline edit state for Department & Degree
+  const [editingDept, setEditingDept] = useState<DepartmentAdminView | null>(null);
+  const [editDeptName, setEditDeptName] = useState('');
+  const [editingDegree, setEditingDegree] = useState<DegreeAdminView | null>(null);
+  const [editDegName, setEditDegName] = useState('');
+  const [editDegYears, setEditDegYears] = useState('4');
 
   // Create Degree form
   const [degDeptId, setDegDeptId] = useState('');
@@ -170,6 +179,39 @@ export default function DepartmentsPage() {
       setDegCode('');
       setDegName('');
       setNotice(`Added degree ${res.data.code} — ${res.data.name} (${res.data.durationYrs} yrs). Now selectable when enrolling students.`);
+      await load();
+    } else setError(res.error);
+  }
+
+  async function handleSaveDeptEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingDept) return;
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+    const res = await updateDepartmentApi(editingDept.id, { name: editDeptName.trim() });
+    setSaving(false);
+    if (res.ok) {
+      setNotice(`Updated department ${res.data.code} → "${res.data.name}".`);
+      setEditingDept(null);
+      await load();
+    } else setError(res.error);
+  }
+
+  async function handleSaveDegreeEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingDegree) return;
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+    const res = await updateDegreeApi(editingDegree.id, {
+      name: editDegName.trim(),
+      durationYrs: Math.min(8, Math.max(1, Number(editDegYears) || editingDegree.durationYrs)),
+    });
+    setSaving(false);
+    if (res.ok) {
+      setNotice(`Updated degree ${res.data.code} → "${res.data.name}" (${res.data.durationYrs} yrs).`);
+      setEditingDegree(null);
       await load();
     } else setError(res.error);
   }
@@ -528,6 +570,39 @@ export default function DepartmentsPage() {
 
         <section className="ck-card ck-card-compact" style={{ marginBottom: 16 }}>
           <div className="ck-label">Degrees / Programmes ({degrees.length})</div>
+          {editingDegree && (
+            <form
+              onSubmit={(e) => void handleSaveDegreeEdit(e)}
+              style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 10 }}
+            >
+              <span className="ck-badge ck-badge-mint">{editingDegree.code}</span>
+              <input
+                className="ck-input"
+                aria-label="Edit degree name"
+                value={editDegName}
+                onChange={(e) => setEditDegName(e.target.value)}
+                required
+                minLength={2}
+                style={{ flex: 1, minWidth: 220 }}
+              />
+              <input
+                className="ck-input ck-mono-id"
+                type="number"
+                min={1}
+                max={8}
+                aria-label="Edit degree duration"
+                value={editDegYears}
+                onChange={(e) => setEditDegYears(e.target.value)}
+                style={{ width: 78 }}
+              />
+              <Button variant="primary" type="submit" disabled={saving}>
+                Save
+              </Button>
+              <Button variant="secondary" type="button" onClick={() => setEditingDegree(null)}>
+                Cancel
+              </Button>
+            </form>
+          )}
           {degrees.length === 0 ? (
             <p className="ck-card-context" style={{ margin: 0 }}>
               No degrees added yet. Click any preset chip above (e.g. + B.Tech, + BCA, + MBA) to add one quickly.
@@ -556,13 +631,25 @@ export default function DepartmentsPage() {
                       <td className="ck-mono-id">{deg.studentCount}</td>
                       <td className="ck-mono-id">{deg.courseCount}</td>
                       <td>
-                        <Button
-                          variant="secondary"
-                          disabled={saving || deg.studentCount > 0 || deg.courseCount > 0}
-                          onClick={() => void handleDeleteDegree(deg.id, deg.code)}
-                        >
-                          Delete
-                        </Button>
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                          <Button
+                            variant="secondary"
+                            onClick={() => {
+                              setEditingDegree(deg);
+                              setEditDegName(deg.name);
+                              setEditDegYears(String(deg.durationYrs));
+                            }}
+                          >
+                            Edit
+                          </Button>
+                          <Button
+                            variant="secondary"
+                            disabled={saving || deg.studentCount > 0 || deg.courseCount > 0}
+                            onClick={() => void handleDeleteDegree(deg.id, deg.code)}
+                          >
+                            Delete
+                          </Button>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -689,6 +776,29 @@ export default function DepartmentsPage() {
 
         <section className="ck-card ck-card-compact" style={{ marginBottom: 16 }}>
           <div className="ck-label">Departments ({departments.length})</div>
+          {editingDept && (
+            <form
+              onSubmit={(e) => void handleSaveDeptEdit(e)}
+              style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 10 }}
+            >
+              <span className="ck-badge ck-badge-mint">{editingDept.code}</span>
+              <input
+                className="ck-input"
+                aria-label="Edit department name"
+                value={editDeptName}
+                onChange={(e) => setEditDeptName(e.target.value)}
+                required
+                minLength={2}
+                style={{ flex: 1, minWidth: 220 }}
+              />
+              <Button variant="primary" type="submit" disabled={saving}>
+                Save
+              </Button>
+              <Button variant="secondary" type="button" onClick={() => setEditingDept(null)}>
+                Cancel
+              </Button>
+            </form>
+          )}
           {loading ? (
             <div className="ck-skeleton" style={{ height: 120, width: '100%' }} />
           ) : (
@@ -702,6 +812,7 @@ export default function DepartmentsPage() {
                     <th>Assigned HOD</th>
                     <th>Students</th>
                     <th>Faculty</th>
+                    <th>Action</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -724,6 +835,17 @@ export default function DepartmentsPage() {
                       </td>
                       <td className="ck-mono-id">{d.studentCount}</td>
                       <td className="ck-mono-id">{d.staffCount}</td>
+                      <td>
+                        <Button
+                          variant="secondary"
+                          onClick={() => {
+                            setEditingDept(d);
+                            setEditDeptName(d.name);
+                          }}
+                        >
+                          Edit
+                        </Button>
+                      </td>
                     </tr>
                   ))}
                 </tbody>

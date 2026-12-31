@@ -8,6 +8,7 @@ import {
   Get,
   NotFoundException,
   Param,
+  Patch,
   Post,
   Query,
   Req,
@@ -51,6 +52,36 @@ class CreateDepartmentDto {
   @IsOptional()
   @IsUUID()
   campusId?: string;
+}
+
+class UpdateDepartmentDto {
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  @MaxLength(120)
+  name?: string;
+
+  @IsOptional()
+  @IsUUID()
+  campusId?: string;
+}
+
+class UpdateDegreeDto {
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  @MaxLength(140)
+  name?: string;
+
+  @IsOptional()
+  @IsUUID()
+  departmentId?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(8)
+  durationYrs?: number;
 }
 
 class CreateDegreeDto {
@@ -316,6 +347,65 @@ export class InstitutionController {
     });
   }
 
+  @Patch('departments/:id')
+  @RequirePermissions('tenant:manage')
+  @ApiQuery({ name: 'tenant', required: false })
+  async updateDepartment(
+    @Param('id') id: string,
+    @Body() dto: UpdateDepartmentDto,
+    @CurrentActor() actor: AuthActor | undefined,
+    @Req() req: Request & { requestId?: string },
+    @Query('tenant') tenantSlug?: string,
+  ) {
+    this.assertAdmin(actor);
+    const tenant = await this.tenants.resolveActiveTenant(tenantSlug);
+    return this.prisma.withTenant(tenant.id, async (tx) => {
+      const existing = await tx.department.findFirst({
+        where: { id, tenantId: tenant.id },
+      });
+      if (!existing) {
+        throw new NotFoundException({ code: 'DEPARTMENT_NOT_FOUND', message: 'Department not found.' });
+      }
+      if (dto.campusId) {
+        const campus = await tx.campus.findFirst({
+          where: { id: dto.campusId, tenantId: tenant.id },
+          select: { id: true },
+        });
+        if (!campus) {
+          throw new NotFoundException({ code: 'CAMPUS_NOT_FOUND', message: 'Campus not found.' });
+        }
+      }
+      const data: Record<string, unknown> = {};
+      if (dto.name !== undefined) data.name = dto.name.trim();
+      if (dto.campusId !== undefined) data.campusId = dto.campusId;
+      if (Object.keys(data).length === 0) {
+        throw new BadRequestException({ code: 'NO_CHANGES_SUPPLIED', message: 'Provide a department name or campus to update.' });
+      }
+      const updated = await tx.department.update({
+        where: { id: existing.id },
+        data,
+        include: { campus: { select: { code: true, name: true } } },
+      });
+      await this.audit.record(tx, {
+        tenantId: tenant.id,
+        actorId: actor?.userId,
+        action: 'DEPARTMENT_UPDATED',
+        entityType: 'Department',
+        entityId: updated.id,
+        metadata: { code: updated.code, previousName: existing.name, nextName: updated.name },
+        requestId: req.requestId,
+      });
+      return {
+        id: updated.id,
+        code: updated.code,
+        name: updated.name,
+        campusId: updated.campusId,
+        campusCode: updated.campus.code,
+        campusName: updated.campus.name,
+      };
+    });
+  }
+
   @Get('degrees')
   @RequirePermissions('overview:read')
   @ApiQuery({ name: 'tenant', required: false })
@@ -416,6 +506,67 @@ export class InstitutionController {
         departmentName: dept.name,
         studentCount: 0,
         courseCount: 0,
+      };
+    });
+  }
+
+  @Patch('degrees/:id')
+  @RequirePermissions('tenant:manage')
+  @ApiQuery({ name: 'tenant', required: false })
+  async updateDegree(
+    @Param('id') id: string,
+    @Body() dto: UpdateDegreeDto,
+    @CurrentActor() actor: AuthActor | undefined,
+    @Req() req: Request & { requestId?: string },
+    @Query('tenant') tenantSlug?: string,
+  ) {
+    this.assertAdmin(actor);
+    const tenant = await this.tenants.resolveActiveTenant(tenantSlug);
+    return this.prisma.withTenant(tenant.id, async (tx) => {
+      const existing = await tx.programme.findFirst({
+        where: { id, tenantId: tenant.id },
+      });
+      if (!existing) {
+        throw new NotFoundException({ code: 'DEGREE_NOT_FOUND', message: 'Degree was not found.' });
+      }
+      if (dto.departmentId) {
+        const dept = await tx.department.findFirst({
+          where: { id: dto.departmentId, tenantId: tenant.id },
+          select: { id: true },
+        });
+        if (!dept) {
+          throw new NotFoundException({ code: 'DEPARTMENT_NOT_FOUND', message: 'Department not found.' });
+        }
+      }
+      const data: Record<string, unknown> = {};
+      if (dto.name !== undefined) data.name = dto.name.trim();
+      if (dto.departmentId !== undefined) data.departmentId = dto.departmentId;
+      if (dto.durationYrs !== undefined) data.durationYrs = dto.durationYrs;
+      if (Object.keys(data).length === 0) {
+        throw new BadRequestException({ code: 'NO_CHANGES_SUPPLIED', message: 'Provide at least one degree field to update.' });
+      }
+      const updated = await tx.programme.update({
+        where: { id: existing.id },
+        data,
+        include: { department: { select: { id: true, code: true, name: true } } },
+      });
+      await this.audit.record(tx, {
+        tenantId: tenant.id,
+        actorId: actor?.userId,
+        action: 'DEGREE_UPDATED',
+        entityType: 'Programme',
+        entityId: updated.id,
+        metadata: { code: updated.code, previousName: existing.name, nextName: updated.name, durationYrs: updated.durationYrs },
+        requestId: req.requestId,
+      });
+      return {
+        id: updated.id,
+        code: updated.code,
+        name: updated.name,
+        durationYrs: updated.durationYrs,
+        departmentId: updated.department.id,
+        departmentCode: updated.department.code,
+        departmentName: updated.department.name,
       };
     });
   }

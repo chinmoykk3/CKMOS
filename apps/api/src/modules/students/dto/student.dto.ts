@@ -121,3 +121,27 @@ export class UpdateStudentDto {
   @IsIn(['ACTIVE', 'GRADUATED', 'SUSPENDED', 'ARCHIVED'])
   status?: 'ACTIVE' | 'GRADUATED' | 'SUSPENDED' | 'ARCHIVED';
 }
+
+export class PromoteStudentsDto {
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  departmentId?: string;
+
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  programmeId?: string;
+
+  @ApiPropertyOptional({ minimum: 1, maximum: 12 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(12)
+  currentSemester?: number;
+
+  @ApiPropertyOptional({ default: true })
+  @IsOptional()
+  @IsBoolean()
+  dryRun?: boolean;
+}

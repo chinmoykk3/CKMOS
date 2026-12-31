@@ -1518,6 +1518,52 @@ export async function createStudentApi(payload: {
   }
 }
 
+export interface PromotionPreviewItem {
+  studentId: string;
+  registrationNumber: string;
+  fullName: string;
+  departmentCode: string;
+  programmeCode: string;
+  currentSemester: number;
+  nextSemester: number;
+  currentStatus: string;
+  nextStatus: string;
+  action: 'PROMOTE' | 'GRADUATE' | 'SKIP';
+  reason: string;
+}
+
+export interface BulkPromotionResult {
+  dryRun: boolean;
+  totalEvaluated: number;
+  promotedCount: number;
+  graduatedCount: number;
+  skippedCount: number;
+  preview: PromotionPreviewItem[];
+  hasMorePreview: boolean;
+}
+
+export async function promoteStudentsApi(payload: {
+  departmentId?: string;
+  programmeId?: string;
+  currentSemester?: number;
+  dryRun: boolean;
+}): Promise<{ ok: true; data: BulkPromotionResult } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/students/promote`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true, data: (await res.json()) as BulkPromotionResult };
+  } catch {
+    return { ok: false, error: 'Network error while running batch promotion.' };
+  }
+}
+
 export async function updateStudentApi(
   id: string,
   payload: {
@@ -2228,6 +2274,46 @@ export async function fetchDegrees(): Promise<
     return { ok: true, data: body.data ?? [] };
   } catch {
     return { ok: false, error: 'Network error while loading degrees.' };
+  }
+}
+
+export async function updateDepartmentApi(
+  id: string,
+  payload: { name?: string; campusId?: string },
+): Promise<{ ok: true; data: { id: string; code: string; name: string } } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/institution/departments/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true, data: await res.json() };
+  } catch {
+    return { ok: false, error: 'Network error while updating department.' };
+  }
+}
+
+export async function updateDegreeApi(
+  id: string,
+  payload: { name?: string; departmentId?: string; durationYrs?: number },
+): Promise<{ ok: true; data: { id: string; code: string; name: string; durationYrs: number } } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/institution/degrees/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true, data: await res.json() };
+  } catch {
+    return { ok: false, error: 'Network error while updating degree.' };
   }
 }
 

@@ -21,10 +21,12 @@ import {
   MAX_IMPORT_ROWS,
   validateStudentImportCsv,
 } from './bulk-import';
+import { planBulkPromotion, type PromotionDecision } from './promotion.rules';
 import {
   BulkImportStudentsDto,
   CreateStudentDto,
   ListStudentsQueryDto,
+  PromoteStudentsDto,
   UpdateStudentDto,
 } from './dto/student.dto';
 
@@ -318,6 +320,125 @@ export class StudentsService {
         errorCount: validation.errorCount,
         errors: validation.errors,
         hasMoreErrors: validation.hasMoreErrors,
+      };
+    });
+  }
+
+  async promoteBatch(
+    dto: PromoteStudentsDto,
+    actorId?: string,
+    requestId?: string,
+    tenantSlug?: string,
+  ): Promise<{
+    dryRun: boolean;
+    totalEvaluated: number;
+    promotedCount: number;
+    graduatedCount: number;
+    skippedCount: number;
+    preview: PromotionDecision[];
+    hasMorePreview: boolean;
+  }> {
+    const dryRun = dto.dryRun ?? true;
+    const tenant = await this.tenants.resolveActiveTenant(tenantSlug);
+
+    return this.prisma.withTenant(tenant.id, async (tx) => {
+      const students = await tx.student.findMany({
+        where: {
+          tenantId: tenant.id,
+          ...(dto.departmentId ? { departmentId: dto.departmentId } : {}),
+          ...(dto.programmeId ? { programmeId: dto.programmeId } : {}),
+          ...(dto.currentSemester !== undefined ? { semester: dto.currentSemester } : {}),
+        },
+        include: {
+          department: { select: { code: true } },
+          programme: { select: { code: true, durationYrs: true } },
+        },
+        orderBy: [{ semester: 'asc' }, { registrationNumber: 'asc' }],
+        take: 5000,
+      });
+
+      const plan = planBulkPromotion(
+        students.map((s) => ({
+          id: s.id,
+          registrationNumber: s.registrationNumber,
+          fullName: s.fullName,
+          departmentCode: s.department.code,
+          programmeCode: s.programme.code,
+          programmeDurationYrs: s.programme.durationYrs,
+          semester: s.semester,
+          status: s.status,
+        })),
+      );
+
+      let promotedCount = plan.toPromote.length;
+      let graduatedCount = plan.toGraduate.length;
+
+      if (!dryRun && (plan.toPromote.length > 0 || plan.toGraduate.length > 0)) {
+        // Group promotions by currentSemester for fast set-based updates
+        const bySem = new Map<number, string[]>();
+        for (const item of plan.toPromote) {
+          const list = bySem.get(item.currentSemester) ?? [];
+          list.push(item.studentId);
+          bySem.set(item.currentSemester, list);
+        }
+
+        promotedCount = 0;
+        for (const [sem, ids] of bySem.entries()) {
+          for (let i = 0; i < ids.length; i += IMPORT_CHUNK_SIZE) {
+            const res = await tx.student.updateMany({
+              where: { id: { in: ids.slice(i, i + IMPORT_CHUNK_SIZE) }, tenantId: tenant.id },
+              data: { semester: sem + 1 },
+            });
+            promotedCount += res.count;
+          }
+        }
+
+        graduatedCount = 0;
+        const gradIds = plan.toGraduate.map((g) => g.studentId);
+        for (let i = 0; i < gradIds.length; i += IMPORT_CHUNK_SIZE) {
+          const res = await tx.student.updateMany({
+            where: { id: { in: gradIds.slice(i, i + IMPORT_CHUNK_SIZE) }, tenantId: tenant.id },
+            data: { status: 'GRADUATED' },
+          });
+          graduatedCount += res.count;
+        }
+
+        await this.audit.record(tx, {
+          tenantId: tenant.id,
+          actorId,
+          action: 'STUDENTS_BULK_PROMOTED',
+          entityType: 'Student',
+          entityId: tenant.id,
+          metadata: {
+            departmentId: dto.departmentId ?? null,
+            programmeId: dto.programmeId ?? null,
+            currentSemester: dto.currentSemester ?? null,
+            promotedCount,
+            graduatedCount,
+            skippedCount: plan.skipped.length,
+          },
+          requestId,
+        });
+
+        await tx.outboxEvent.create({
+          data: {
+            tenantId: tenant.id,
+            eventType: 'students.promoted',
+            correlationId: requestId || tenant.id,
+            payload: { promotedCount, graduatedCount, skippedCount: plan.skipped.length },
+          },
+        });
+      }
+
+      const combined = [...plan.toPromote, ...plan.toGraduate, ...plan.skipped];
+      return {
+        dryRun,
+        totalEvaluated: plan.totalEvaluated,
+        promotedCount,
+        graduatedCount,
+        skippedCount: plan.skipped.length,
+        preview: combined.slice(0, 40),
+        hasMorePreview: combined.length > 40,
       };
     });
   }

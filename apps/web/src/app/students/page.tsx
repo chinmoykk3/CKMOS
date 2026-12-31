@@ -11,6 +11,7 @@ import type {
 import { AppShell } from '@/components/AppShell';
 import { Button } from '@/components/Button';
 import { useFeedback } from '@/components/FeedbackProvider';
+import { PromoteStudentsCard } from '@/components/PromoteStudentsCard';
 import {
   bulkImportStudentsApi,
   createStudentApi,
@@ -60,6 +61,7 @@ export default function StudentsPage() {
 
   // Bulk import state
   const [showImport, setShowImport] = useState(false);
+  const [showPromote, setShowPromote] = useState(false);
   const [csvContent, setCsvContent] = useState('');
   const [importResult, setImportResult] = useState<BulkStudentImportResultDto | null>(null);
   const [importing, setImporting] = useState(false);
@@ -260,19 +262,33 @@ export default function StudentsPage() {
                   onClick={() => {
                     setShowAddStudent((prev) => !prev);
                     setShowImport(false);
+                    setShowPromote(false);
                   }}
                 >
                   {showAddStudent ? 'Cancel' : 'Add student'}
                 </Button>
                 <Button
-                  variant={showImport ? 'secondary' : 'secondary'}
+                  variant="secondary"
                   onClick={() => {
                     setShowImport((prev) => !prev);
                     setShowAddStudent(false);
+                    setShowPromote(false);
                   }}
                 >
                   {showImport ? 'Hide CSV import' : 'Import CSV'}
                 </Button>
+                {isSuperAdmin && (
+                  <Button
+                    variant={showPromote ? 'primary' : 'secondary'}
+                    onClick={() => {
+                      setShowPromote((prev) => !prev);
+                      setShowAddStudent(false);
+                      setShowImport(false);
+                    }}
+                  >
+                    {showPromote ? 'Hide promotion' : 'Promote batch'}
+                  </Button>
+                )}
               </>
             )}
           </div>
@@ -285,6 +301,14 @@ export default function StudentsPage() {
               View ID Card
             </Link>
           </div>
+        )}
+
+        {isSuperAdmin && showPromote && (
+          <PromoteStudentsCard
+            departments={departments}
+            programmes={programmes}
+            onApplied={() => void loadPage({ reset: true })}
+          />
         )}
 
         {isAdmin && showAddStudent && (

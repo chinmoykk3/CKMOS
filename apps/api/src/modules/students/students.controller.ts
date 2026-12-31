@@ -13,6 +13,7 @@ import {
   BulkImportStudentsDto,
   CreateStudentDto,
   ListStudentsQueryDto,
+  PromoteStudentsDto,
   UpdateStudentDto,
 } from './dto/student.dto';
 import { StudentsService } from './students.service';
@@ -57,6 +58,24 @@ export class StudentsController {
       });
     }
     return this.students.getById(id, tenant);
+  }
+
+  @Post('promote')
+  @RequirePermissions('tenant:manage')
+  @ApiQuery({ name: 'tenant', required: false })
+  promote(
+    @Body() dto: PromoteStudentsDto,
+    @CurrentActor() actor: AuthActor | undefined,
+    @Req() req: Request & { requestId?: string },
+    @Query('tenant') tenant?: string,
+  ) {
+    if (actor && !isSuperAdmin(actor)) {
+      throw new ForbiddenException({
+        code: 'SUPER_ADMIN_ONLY',
+        message: 'Only administrators can promote student batches.',
+      });
+    }
+    return this.students.promoteBatch(dto, actor?.userId, req.requestId, tenant);
   }
 
   @Post('bulk-import')
