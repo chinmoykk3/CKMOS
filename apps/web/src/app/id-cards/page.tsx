@@ -1,8 +1,10 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
 import { AppShell } from '@/components/AppShell';
 import { Button } from '@/components/Button';
+import { IdCardMatrix } from '@/components/IdCardMatrix';
 import {
   fetchIdCards,
   fetchStaff,
@@ -17,6 +19,15 @@ function rolePalette(holderType: IdCardView['holderType']): { band: string; text
   if (holderType === 'STUDENT') return { band: 'var(--yellow)', text: 'var(--ink)' };
   if (holderType === 'FACULTY') return { band: 'var(--mint)', text: 'var(--ink)' };
   return { band: 'var(--ink)', text: 'var(--white)' };
+}
+
+function getInitials(name: string): string {
+  return name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() ?? '')
+    .join('') || 'CK';
 }
 
 function PrintableIdCard({
@@ -76,13 +87,33 @@ function PrintableIdCard({
         </div>
       </div>
 
-      <div style={{ padding: '18px 18px 16px', display: 'grid', gap: 10 }}>
-        <div>
-          <div style={{ fontSize: '1.25rem', fontWeight: 700, letterSpacing: '-0.02em', color: 'var(--ink)' }}>
-            {card.holderName}
+      <div style={{ padding: '18px 18px 16px', display: 'grid', gap: 12 }}>
+        <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+          <div
+            aria-hidden="true"
+            style={{
+              width: 56,
+              height: 56,
+              borderRadius: 14,
+              border: '2px solid var(--ink)',
+              background: palette.band,
+              color: palette.text,
+              display: 'grid',
+              placeItems: 'center',
+              fontWeight: 700,
+              fontSize: '1.1rem',
+              flexShrink: 0,
+            }}
+          >
+            {getInitials(card.holderName)}
           </div>
-          <div style={{ fontSize: '0.84rem', opacity: 0.78, marginTop: 2 }}>
-            {card.designationOrProgramme}
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: '1.18rem', fontWeight: 700, letterSpacing: '-0.02em', color: 'var(--ink)' }}>
+              {card.holderName}
+            </div>
+            <div style={{ fontSize: '0.82rem', opacity: 0.78, marginTop: 2 }}>
+              {card.designationOrProgramme}
+            </div>
           </div>
         </div>
 
@@ -128,19 +159,23 @@ function PrintableIdCard({
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
+            gap: 12,
             borderTop: '1px dashed var(--grey)',
-            paddingTop: 10,
+            paddingTop: 12,
           }}
         >
-          <div
-            aria-hidden="true"
-            style={{
-              height: 22,
-              width: 148,
-              backgroundImage:
-                'repeating-linear-gradient(90deg, #171918 0px, #171918 2px, transparent 2px, transparent 4px, #171918 4px, #171918 7px, transparent 7px, transparent 9px)',
-            }}
-          />
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <IdCardMatrix value={`${card.cardNumber}|${card.holderCode}|${card.validUntil}`} size={58} />
+            <div>
+              <div className="ck-label" style={{ fontSize: '0.58rem' }}>VERIFY CODE</div>
+              <div className="ck-mono-id" style={{ fontSize: '0.7rem', marginTop: 2 }}>
+                {card.cardNumber}
+              </div>
+              <div className="ck-meta" style={{ fontSize: '0.65rem', opacity: 0.68 }}>
+                /id-cards/verify
+              </div>
+            </div>
+          </div>
           <span
             className={
               card.status === 'ACTIVE'
@@ -430,10 +465,16 @@ export default function IdCardsPage() {
             {activeCard ? (
               <>
                 <PrintableIdCard card={activeCard} institutionName={institutionName} />
-                <div className="ck-no-print" style={{ display: 'flex', gap: 8 }}>
+                <div className="ck-no-print" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                   <Button variant="primary" onClick={() => window.print()}>
                     Print / Save PDF
                   </Button>
+                  <Link
+                    href={`/id-cards/verify?card=${encodeURIComponent(activeCard.cardNumber)}`}
+                    className="ck-btn ck-btn-secondary"
+                  >
+                    Verify card
+                  </Link>
                 </div>
               </>
             ) : (

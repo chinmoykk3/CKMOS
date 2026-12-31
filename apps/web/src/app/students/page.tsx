@@ -4,11 +4,19 @@ import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import type {
   BulkStudentImportResultDto,
+  DepartmentDto,
+  ProgrammeDto,
   StudentSummaryDto,
 } from '@ckmos/shared-types';
 import { AppShell } from '@/components/AppShell';
 import { Button } from '@/components/Button';
-import { bulkImportStudentsApi, fetchStudents } from '@/lib/api';
+import {
+  bulkImportStudentsApi,
+  createStudentApi,
+  fetchDepartments,
+  fetchProgrammes,
+  fetchStudents,
+} from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 
 const DEPARTMENTS = ['', 'CSE', 'ECE', 'ME', 'MBA', 'BBA'];
@@ -30,6 +38,20 @@ export default function StudentsPage() {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Add student state (auto-allots ID + ID card by default)
+  const [showAddStudent, setShowAddStudent] = useState(false);
+  const [autoAllotStudentId, setAutoAllotStudentId] = useState(true);
+  const [newRegNo, setNewRegNo] = useState('');
+  const [newName, setNewName] = useState('');
+  const [newEmail, setNewEmail] = useState('');
+  const [newDeptId, setNewDeptId] = useState('');
+  const [newProgId, setNewProgId] = useState('');
+  const [newSemester, setNewSemester] = useState('1');
+  const [departments, setDepartments] = useState<DepartmentDto[]>([]);
+  const [programmes, setProgrammes] = useState<ProgrammeDto[]>([]);
+  const [creatingStudent, setCreatingStudent] = useState(false);
+  const [createNotice, setCreateNotice] = useState<string | null>(null);
 
   // Bulk import state
   const [showImport, setShowImport] = useState(false);
@@ -77,6 +99,57 @@ export default function StudentsPage() {
     }, 200);
     return () => clearTimeout(timer);
   }, [loadPage]);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    void Promise.all([fetchDepartments(), fetchProgrammes()]).then(([dRes, pRes]) => {
+      if (dRes.ok) {
+        setDepartments(dRes.data);
+        setNewDeptId((prev) => prev || dRes.data[0]?.id || '');
+      }
+      if (pRes.ok) {
+        setProgrammes(pRes.data);
+        setNewProgId((prev) => prev || pRes.data[0]?.id || '');
+      }
+    });
+  }, [isAdmin]);
+
+  const selectedDeptCode = departments.find((d) => d.id === newDeptId)?.code ?? '';
+  const deptProgrammes = programmes.filter((p) => !selectedDeptCode || p.departmentCode === selectedDeptCode);
+  const progChoices = deptProgrammes.length > 0 ? deptProgrammes : programmes;
+
+  async function handleCreateStudent(e: React.FormEvent) {
+    e.preventDefault();
+    if ((!autoAllotStudentId && !newRegNo.trim()) || !newName.trim() || !newEmail.trim() || !newDeptId || !newProgId) {
+      setError('Fill in student name, email, department, and programme.');
+      return;
+    }
+    setCreatingStudent(true);
+    setError(null);
+    setCreateNotice(null);
+    const res = await createStudentApi({
+      ...(autoAllotStudentId ? {} : { registrationNumber: newRegNo.trim() }),
+      fullName: newName.trim(),
+      email: newEmail.trim(),
+      departmentId: newDeptId,
+      programmeId: newProgId,
+      semester: Math.min(12, Math.max(1, Number(newSemester) || 1)),
+    });
+    setCreatingStudent(false);
+    if (res.ok) {
+      setCreateNotice(
+        `Created student "${res.data.fullName}" (Allotted ID: ${res.data.registrationNumber}). Digital ID Card issued automatically.`,
+      );
+      setNewRegNo('');
+      setNewName('');
+      setNewEmail('');
+      setAutoAllotStudentId(true);
+      setShowAddStudent(false);
+      await loadPage({ reset: true });
+    } else {
+      setError(res.error);
+    }
+  }
 
   async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -141,18 +214,127 @@ export default function StudentsPage() {
               Student directory
             </h1>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
             <span className="ck-meta">Showing {items.length} loaded record(s)</span>
             {isAdmin && (
-              <Button
-                variant={showImport ? 'secondary' : 'primary'}
-                onClick={() => setShowImport((prev) => !prev)}
-              >
-                {showImport ? 'Hide CSV import' : 'Import CSV'}
-              </Button>
+              <>
+                <Button
+                  variant={showAddStudent ? 'secondary' : 'primary'}
+                  onClick={() => {
+                    setShowAddStudent((prev) => !prev);
+                    setShowImport(false);
+                  }}
+                >
+                  {showAddStudent ? 'Cancel' : 'Add student'}
+                </Button>
+                <Button
+                  variant={showImport ? 'secondary' : 'secondary'}
+                  onClick={() => {
+                    setShowImport((prev) => !prev);
+                    setShowAddStudent(false);
+                  }}
+                >
+                  {showImport ? 'Hide CSV import' : 'Import CSV'}
+                </Button>
+              </>
             )}
           </div>
         </div>
+
+        {createNotice && (
+          <div className="ck-notice" style={{ background: 'var(--mint)' }} role="status">
+            <span>{createNotice}</span>
+            <Link href="/id-cards" className="ck-btn ck-btn-secondary">
+              View ID Card
+            </Link>
+          </div>
+        )}
+
+        {isAdmin && showAddStudent && (
+          <form onSubmit={(e) => void handleCreateStudent(e)} className="ck-card ck-card-compact" style={{ marginBottom: 18 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+              <div className="ck-label">Enroll New Student</div>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.82rem', cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={autoAllotStudentId}
+                  onChange={(e) => setAutoAllotStudentId(e.target.checked)}
+                />
+                <span>Auto-allot ID &amp; issue ID card (<span className="ck-mono-id">STU26-DEPT-0001</span>)</span>
+              </label>
+            </div>
+            <div className="ck-filter-bar" style={{ marginBottom: 0 }}>
+              {!autoAllotStudentId && (
+                <input
+                  type="text"
+                  className="ck-input ck-mono-id"
+                  placeholder="Manual reg no (e.g. CKM26-CSE-999)"
+                  value={newRegNo}
+                  onChange={(e) => setNewRegNo(e.target.value)}
+                />
+              )}
+              <input
+                type="text"
+                className="ck-input"
+                placeholder="Full name"
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                required
+              />
+              <input
+                type="email"
+                className="ck-input"
+                placeholder="student@college.edu"
+                value={newEmail}
+                onChange={(e) => setNewEmail(e.target.value)}
+                required
+              />
+              <select
+                className="ck-select"
+                aria-label="Department"
+                value={newDeptId}
+                onChange={(e) => {
+                  const nextDeptId = e.target.value;
+                  setNewDeptId(nextDeptId);
+                  const code = departments.find((d) => d.id === nextDeptId)?.code;
+                  const match = programmes.find((p) => p.departmentCode === code);
+                  if (match) setNewProgId(match.id);
+                }}
+              >
+                {departments.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.code} — {d.name}
+                  </option>
+                ))}
+              </select>
+              <select
+                className="ck-select"
+                aria-label="Programme"
+                value={newProgId}
+                onChange={(e) => setNewProgId(e.target.value)}
+              >
+                {progChoices.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.code}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="number"
+                className="ck-input ck-mono-id"
+                min={1}
+                max={12}
+                aria-label="Semester"
+                value={newSemester}
+                onChange={(e) => setNewSemester(e.target.value)}
+                style={{ width: 82 }}
+              />
+              <Button type="submit" variant="primary" disabled={creatingStudent}>
+                {creatingStudent ? 'Creating…' : 'Enroll & issue ID'}
+              </Button>
+            </div>
+          </form>
+        )}
 
         {isAdmin && showImport && (
           <section className="ck-card ck-card-compact" style={{ marginBottom: 18 }}>

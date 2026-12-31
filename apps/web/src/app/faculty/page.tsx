@@ -63,6 +63,7 @@ export default function FacultyPage() {
 
   // Add teacher form
   const [showAdd, setShowAdd] = useState(false);
+  const [autoAllotId, setAutoAllotId] = useState(true);
   const [employeeCode, setEmployeeCode] = useState('');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -109,25 +110,28 @@ export default function FacultyPage() {
 
   async function handleAddStaff(e: React.FormEvent) {
     e.preventDefault();
-    if (!employeeCode.trim() || !fullName.trim() || !email.trim() || !departmentId) {
-      setError('Fill in employee code, full name, email, and department.');
+    if ((!autoAllotId && !employeeCode.trim()) || !fullName.trim() || !email.trim() || !departmentId) {
+      setError('Fill in full name, email, and department (plus employee code if manual ID is selected).');
       return;
     }
     setSaving(true);
     setError(null);
     setFeedback(null);
     const res = await createStaffApi({
-      employeeCode: employeeCode.trim(),
+      ...(autoAllotId ? {} : { employeeCode: employeeCode.trim() }),
       fullName: fullName.trim(),
       email: email.trim(),
       departmentId,
       designation: designation.trim(),
     });
     if (res.ok) {
-      setFeedback(`Added faculty member "${res.data.fullName}" (${res.data.employeeCode}).`);
+      setFeedback(
+        `Added faculty member "${res.data.fullName}" (Auto-ID: ${res.data.employeeCode}). A printable ID card has been issued under ID Cards.`,
+      );
       setEmployeeCode('');
       setFullName('');
       setEmail('');
+      setAutoAllotId(true);
       setShowAdd(false);
       await loadAll();
     } else {
@@ -266,15 +270,27 @@ export default function FacultyPage() {
 
         {isAdmin && showAdd && (
           <form onSubmit={handleAddStaff} className="ck-card ck-card-compact" style={{ marginBottom: 18 }}>
-            <div className="ck-label">Add Teacher / Faculty Profile</div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+              <div className="ck-label">Add Teacher / Faculty Profile</div>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.82rem', cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={autoAllotId}
+                  onChange={(e) => setAutoAllotId(e.target.checked)}
+                />
+                <span>Auto-allot ID &amp; issue ID card (<span className="ck-mono-id">FAC26-DEPT-0001</span>)</span>
+              </label>
+            </div>
             <div className="ck-filter-bar" style={{ marginBottom: 0 }}>
-              <input
-                type="text"
-                className="ck-input"
-                placeholder="Employee code (e.g. FAC-CSE-099)"
-                value={employeeCode}
-                onChange={(e) => setEmployeeCode(e.target.value)}
-              />
+              {!autoAllotId && (
+                <input
+                  type="text"
+                  className="ck-input ck-mono-id"
+                  placeholder="Manual code (e.g. FAC-CSE-099)"
+                  value={employeeCode}
+                  onChange={(e) => setEmployeeCode(e.target.value)}
+                />
+              )}
               <input
                 type="text"
                 className="ck-input"

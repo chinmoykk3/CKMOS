@@ -15,7 +15,7 @@ import type { Request } from 'express';
 import { IsIn, IsOptional, IsString, IsUUID } from 'class-validator';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
-import { CurrentActor, RequirePermissions } from '../auth/auth.decorators';
+import { CurrentActor, Public, RequirePermissions } from '../auth/auth.decorators';
 import type { AuthActor } from '../auth/rbac.policy';
 import { resolveAccessTier } from '../auth/scope-filter';
 import { TenantService } from '../tenancy/tenant.service';
@@ -105,6 +105,72 @@ export class IdCardsController {
         institutionName: tenant.name,
         data: rows.map(serializeIdCard),
         scope: tier,
+      };
+    });
+  }
+
+  /**
+   * Public gate/campus verification endpoint returning strictly non-sensitive card status.
+   * Never exposes email, internal DB UUIDs, or financial/academic records.
+   */
+  @Public()
+  @Get('verify/:cardNumber')
+  @ApiQuery({ name: 'tenant', required: false })
+  async verifyPublic(
+    @Param('cardNumber') cardNumberRaw: string,
+    @Query('tenant') tenantSlug?: string,
+  ) {
+    const cardNumber = cardNumberRaw.trim().toUpperCase();
+    if (!/^IDC\d{2}-[A-Z0-9]{2,6}-\d{4,6}$/.test(cardNumber)) {
+      throw new BadRequestException({
+        code: 'INVALID_CARD_NUMBER',
+        message: 'Card number must match format IDCYY-ROLE-0001.',
+      });
+    }
+    const tenant = await this.tenants.resolveActiveTenant(tenantSlug);
+    return this.prisma.withTenant(tenant.id, async (tx) => {
+      const rows = await tx.$queryRawUnsafe<
+        Array<{
+          cardNumber: string;
+          holderType: string;
+          holderCode: string;
+          holderName: string;
+          departmentCode: string;
+          designationOrProgramme: string;
+          status: string;
+          validUntil: Date | string;
+        }>
+      >(
+        `SELECT "cardNumber","holderType","holderCode","holderName",
+                "departmentCode","designationOrProgramme","status","validUntil"
+         FROM "IdCard"
+         WHERE "tenantId" = $1 AND upper("cardNumber") = $2
+         LIMIT 1`,
+        tenant.id,
+        cardNumber,
+      );
+      const card = rows[0];
+      if (!card) {
+        return { valid: false, status: 'NOT_FOUND', cardNumber, institutionName: tenant.name };
+      }
+      const validUntil =
+        card.validUntil instanceof Date
+          ? card.validUntil.toISOString().slice(0, 10)
+          : String(card.validUntil).slice(0, 10);
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const expired = validUntil < todayIso;
+      return {
+        valid: card.status === 'ACTIVE' && !expired,
+        expired,
+        status: expired && card.status === 'ACTIVE' ? 'EXPIRED' : card.status,
+        institutionName: tenant.name,
+        cardNumber: card.cardNumber,
+        holderType: card.holderType,
+        holderCode: card.holderCode,
+        holderName: card.holderName,
+        departmentCode: card.departmentCode,
+        designationOrProgramme: card.designationOrProgramme,
+        validUntil,
       };
     });
   }

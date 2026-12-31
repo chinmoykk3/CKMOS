@@ -14,6 +14,7 @@ import type {
   NotificationsListResponse,
   OverviewSummaryDto,
   PaginatedResponse,
+  ProgrammeDto,
   StaffProfileDto,
   StudentSummaryDto,
   SubmitBatchAttendanceRequest,
@@ -1493,8 +1494,44 @@ export async function fetchStaff(params: {
   }
 }
 
+export async function createStudentApi(payload: {
+  registrationNumber?: string;
+  fullName: string;
+  email: string;
+  departmentId: string;
+  programmeId: string;
+  semester: number;
+}): Promise<{ ok: true; data: StudentSummaryDto } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/students`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true, data: (await res.json()) as StudentSummaryDto };
+  } catch {
+    return { ok: false, error: 'Network error while creating student.' };
+  }
+}
+
+export async function fetchProgrammes(): Promise<
+  { ok: true; data: ProgrammeDto[] } | { ok: false; error: string }
+> {
+  try {
+    const res = await apiFetch(`${API_BASE}/academics/programmes`, { cache: 'no-store' });
+    if (!res.ok) return { ok: false, error: `API returned HTTP ${res.status}.` };
+    return { ok: true, data: (await res.json()) as ProgrammeDto[] };
+  } catch {
+    return { ok: false, error: 'Network error while loading programmes.' };
+  }
+}
+
 export async function createStaffApi(payload: {
-  employeeCode: string;
+  employeeCode?: string;
   fullName: string;
   email: string;
   departmentId: string;
@@ -2082,5 +2119,67 @@ export async function revokeIdCardApi(
     return { ok: true, status: body.status };
   } catch {
     return { ok: false, error: 'Network error while revoking ID card.' };
+  }
+}
+
+export interface PlacementDriveView {
+  id: string;
+  driveCode: string;
+  companyName: string;
+  roleTitle: string;
+  location: string;
+  packagePaise: string;
+  displayPackage: string;
+  eligibleDepts: string[];
+  driveDate: string;
+  status: string;
+}
+
+export interface PlacementApplicationView {
+  id: string;
+  driveId: string;
+  driveCode: string;
+  companyName: string;
+  roleTitle: string;
+  studentEmail: string;
+  studentName: string;
+  department: string | null;
+  status: 'APPLIED' | 'SHORTLISTED' | 'OFFERED' | 'REJECTED' | 'ACCEPTED';
+  offerPaise: string | null;
+  displayOffer: string | null;
+  appliedAt: string;
+}
+
+export async function fetchPlacementsSnapshot(): Promise<
+  | { ok: true; drives: PlacementDriveView[]; applications: PlacementApplicationView[] }
+  | { ok: false; error: string }
+> {
+  try {
+    const [dRes, aRes] = await Promise.all([
+      apiFetch(`${API_BASE}/placements/drives`, { cache: 'no-store' }),
+      apiFetch(`${API_BASE}/placements/applications`, { cache: 'no-store' }),
+    ]);
+    if (!dRes.ok) return { ok: false, error: `API returned HTTP ${dRes.status}.` };
+    const [dB, aB] = await Promise.all([dRes.json(), aRes.json()]);
+    return { ok: true, drives: dB.data ?? [], applications: aB.data ?? [] };
+  } catch {
+    return { ok: false, error: 'Network error while loading placement drives.' };
+  }
+}
+
+export async function postPlacementsJson(path: string, payload: Record<string, unknown>) {
+  try {
+    const res = await apiFetch(`${API_BASE}/placements/${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false as const, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true as const, data: await res.json() };
+  } catch {
+    return { ok: false as const, error: 'Network error while updating placements.' };
   }
 }

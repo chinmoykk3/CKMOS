@@ -15,6 +15,7 @@ Apply these scripts **in numeric order** after `prisma db push` (or Prisma schem
 | `009_hostel_transport.sql` | Creates `HostelRoom`, `HostelAllocation`, `TransportRoute`, and `TransportPass` tables (`BIGINT` paise fees/fares) with `FORCE ROW LEVEL SECURITY`. |
 | `010_hr_payroll.sql` | Creates `PayrollRun` and `PayrollSlip` tables (`BIGINT` paise salaries) with `FORCE ROW LEVEL SECURITY`. |
 | `011_id_cards_and_sequences.sql` | Creates `IdSequence` (atomic sequential ID allotment) and `IdCard` (digital/printable ID cards) with `FORCE ROW LEVEL SECURITY`. |
+| `012_placements.sql` | Creates `PlacementDrive` and `PlacementApplication` (`BIGINT` paise annual CTC/offers) with `FORCE ROW LEVEL SECURITY`. |
 
 ## Verification
 

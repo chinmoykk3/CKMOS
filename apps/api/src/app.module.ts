@@ -50,6 +50,7 @@ import { HrController } from './modules/hr/hr.controller';
 import { InstitutionController } from './modules/institution/institution.controller';
 import { IdCardsController } from './modules/institution/id-cards.controller';
 import { IdCardService } from './modules/institution/id-card.service';
+import { PlacementsController } from './modules/placements/placements.controller';
 
 @Module({
   imports: [
@@ -88,6 +89,7 @@ import { IdCardService } from './modules/institution/id-card.service';
     HrController,
     InstitutionController,
     IdCardsController,
+    PlacementsController,
   ],
   providers: [
     {
