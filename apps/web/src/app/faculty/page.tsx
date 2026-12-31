@@ -436,7 +436,12 @@ export default function FacultyPage() {
           </form>
         )}
 
-        <div className="ck-label" style={{ marginBottom: 8 }}>Weekly Teaching Timetable</div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
+          <div className="ck-label">Weekly Teaching Timetable</div>
+          <Link href="/timetable" className="ck-meta" style={{ textDecoration: 'underline', textUnderlineOffset: 3 }}>
+            Open weekly grid / PDF &amp; CSV export →
+          </Link>
+        </div>
         {canManageAssignments && (
           <TimetableGeneratorCard
             isAdmin={isAdmin}

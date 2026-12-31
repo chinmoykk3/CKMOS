@@ -1067,3 +1067,161 @@ a {
     display: none !important;
   }
 }
+
+/* ---- Weekly Timetable Matrix ---- */
+.ck-tt-scroll {
+  overflow-x: auto;
+  border: var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--white);
+}
+
+.ck-tt-grid {
+  width: 100%;
+  min-width: 780px;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.ck-tt-grid thead th {
+  background: var(--ink);
+  color: var(--white);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  padding: 12px 10px;
+  border-right: 1px solid rgb(255 255 255 / 0.14);
+  text-align: left;
+}
+
+.ck-tt-grid thead th:last-child {
+  border-right: none;
+}
+
+.ck-tt-time-col {
+  width: 92px;
+}
+
+.ck-tt-grid tbody tr {
+  border-top: var(--border);
+}
+
+.ck-tt-time-cell {
+  padding: 12px 10px;
+  background: var(--ivory);
+  border-right: var(--border);
+  vertical-align: top;
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.ck-tt-time-end {
+  font-weight: 400;
+  opacity: 0.62;
+}
+
+.ck-tt-day-cell {
+  padding: 8px;
+  vertical-align: top;
+  border-right: var(--border);
+  min-height: 76px;
+}
+
+.ck-tt-day-cell:last-child {
+  border-right: none;
+}
+
+.ck-tt-empty {
+  display: block;
+  padding: 16px 4px;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  opacity: 0.35;
+}
+
+.ck-tt-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ck-tt-slot {
+  border: 1.25px solid var(--ink);
+  border-radius: 10px;
+  padding: 8px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  break-inside: avoid;
+}
+
+.ck-tt-tone-mint {
+  background: var(--mint);
+}
+
+.ck-tt-tone-yellow {
+  background: var(--yellow);
+}
+
+.ck-tt-tone-ivory {
+  background: var(--ivory);
+}
+
+.ck-tt-tone-blue {
+  background: #e3f0fa;
+}
+
+.ck-tt-slot-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.ck-tt-code {
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.ck-tt-room {
+  font-size: 0.66rem;
+  font-weight: 600;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--ink);
+  color: var(--white);
+}
+
+.ck-tt-title {
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.ck-tt-meta {
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  line-height: 1.3;
+  opacity: 0.78;
+}
+
+@media print {
+  .ck-tt-scroll {
+    overflow: visible !important;
+    border-radius: 0 !important;
+    border: 1px solid #171918 !important;
+  }
+  .ck-tt-grid {
+    min-width: 0 !important;
+  }
+  .ck-tt-grid thead th,
+  .ck-tt-slot,
+  .ck-tt-room {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+}

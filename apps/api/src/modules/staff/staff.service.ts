@@ -217,7 +217,7 @@ export class StaffService {
           },
         },
         orderBy: [{ dayOfWeek: 'asc' }, { startTime: 'asc' }],
-        take: 100,
+        take: 300,
       });
 
       return rows.map((slot) => ({

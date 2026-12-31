@@ -33,6 +33,7 @@ export const PORTAL_HOME: Record<PortalKind, string> = {
 
 const FACULTY_ALLOWED_PREFIXES = [
   '/faculty',
+  '/timetable',
   '/students',
   '/attendance',
   '/examinations',
@@ -49,7 +50,7 @@ const FACULTY_ALLOWED_PREFIXES = [
   '/assistant',
 ];
 
-const STUDENT_ALLOWED_PREFIXES = ['/portal', '/grievances', '/library', '/campus', '/id-cards', '/placements', '/calendar', '/assignments', '/notifications', '/assistant'];
+const STUDENT_ALLOWED_PREFIXES = ['/portal', '/timetable', '/grievances', '/library', '/campus', '/id-cards', '/placements', '/calendar', '/assignments', '/notifications', '/assistant'];
 
 export function canAccessRoute(portal: PortalKind, pathname: string, isHod = false): boolean {
   if (portal === 'admin') return true;

@@ -49,7 +49,7 @@ test('student and faculty route allowlists block privileged admin consoles', () 
   assert.ok(!studentAllowed.includes('/payroll'), 'Student must not access /payroll');
   assert.ok(facultyAllowed.includes('/payroll'), 'Faculty must access own /payroll payslips');
 
-  for (const shared of ['/grievances', '/library', '/campus', '/id-cards', '/placements', '/notifications', '/assistant']) {
+  for (const shared of ['/timetable', '/grievances', '/library', '/campus', '/id-cards', '/placements', '/notifications', '/assistant']) {
     assert.ok(facultyAllowed.includes(shared), `Faculty should access ${shared}`);
     assert.ok(studentAllowed.includes(shared), `Student should access ${shared}`);
   }

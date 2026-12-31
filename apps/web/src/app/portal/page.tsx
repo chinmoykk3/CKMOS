@@ -194,7 +194,12 @@ export default function StudentPortalPage() {
 
             <div className="ck-bento">
               <section className="ck-card ck-card-compact col-7">
-                <div className="ck-label">Weekly Timetable</div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                  <div className="ck-label">Weekly Timetable</div>
+                  <Link href="/timetable" className="ck-meta" style={{ textDecoration: 'underline', textUnderlineOffset: 3 }}>
+                    Open printable grid →
+                  </Link>
+                </div>
                 <div className="ck-table-wrap">
                   <table className="ck-table">
                     <thead>

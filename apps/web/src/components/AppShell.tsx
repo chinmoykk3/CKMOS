@@ -21,6 +21,7 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { href: '/', label: 'Overview', mobileLabel: 'Home', portals: ['admin'] },
   { href: '/faculty', label: 'Faculty', mobileLabel: 'Staff', portals: ['admin', 'faculty'] },
+  { href: '/timetable', label: 'Timetable', mobileLabel: 'Sched', portals: ['admin', 'faculty', 'student'] },
   { href: '/departments', label: 'Depts & Degrees', mobileLabel: 'Depts', portals: ['admin'] },
   { href: '/id-cards', label: 'ID Cards', mobileLabel: 'ID', portals: ['admin', 'faculty', 'student'] },
   { href: '/portal', label: 'My Portal', mobileLabel: 'Portal', portals: ['student'] },
