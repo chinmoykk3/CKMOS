@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CKMOS — University ERP Desktop</title>
+    <style>
+      :root {
+        --ivory: #f7f7f3;
+        --white: #ffffff;
+        --ink: #171918;
+        --mint: #d0ebdd;
+        --yellow: #f1de56;
+        --grey: #e5e2d9;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        padding: 24px;
+        color: var(--ink);
+        background-color: var(--ivory);
+        background-image: radial-gradient(rgb(23 25 24 / 0.1) 1px, transparent 1px);
+        background-size: 16px 16px;
+        font-family: 'Space Grotesk', system-ui, -apple-system, sans-serif;
+      }
+      .card {
+        width: 100%;
+        max-width: 480px;
+        background: var(--white);
+        border: 2px solid var(--ink);
+        border-radius: 24px;
+        padding: 28px;
+        box-shadow: 0 12px 32px rgb(23 25 24 / 0.08);
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin-bottom: 16px;
+      }
+      .mark {
+        width: 40px;
+        height: 40px;
+        border-radius: 12px;
+        background: var(--ink);
+        color: var(--white);
+        display: grid;
+        place-items: center;
+        font-weight: 700;
+        font-size: 0.95rem;
+      }
+      .label {
+        font-family: 'IBM Plex Mono', ui-monospace, monospace;
+        font-size: 0.68rem;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        opacity: 0.72;
+      }
+      h1 {
+        margin: 4px 0 8px;
+        font-size: 1.7rem;
+        letter-spacing: -0.02em;
+      }
+      p {
+        margin: 0 0 18px;
+        line-height: 1.5;
+        font-size: 0.92rem;
+        opacity: 0.85;
+      }
+      .row {
+        display: flex;
+        gap: 8px;
+        margin-bottom: 12px;
+      }
+      input {
+        flex: 1;
+        padding: 10px 14px;
+        border-radius: 999px;
+        border: 1.5px solid var(--ink);
+        background: var(--ivory);
+        color: var(--ink);
+        font-family: 'IBM Plex Mono', ui-monospace, monospace;
+        font-size: 0.82rem;
+      }
+      button {
+        padding: 10px 18px;
+        border-radius: 999px;
+        border: 1.5px solid var(--ink);
+        background: var(--ink);
+        color: var(--white);
+        font-weight: 600;
+        font-size: 0.86rem;
+        cursor: pointer;
+      }
+      button.secondary {
+        background: var(--white);
+        color: var(--ink);
+      }
+      .status {
+        margin-top: 12px;
+        padding: 10px 14px;
+        border-radius: 12px;
+        border: 1px solid var(--ink);
+        background: var(--yellow);
+        font-family: 'IBM Plex Mono', ui-monospace, monospace;
+        font-size: 0.75rem;
+      }
+      .status.ok {
+        background: var(--mint);
+      }
+      .links {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-top: 16px;
+        padding-top: 14px;
+        border-top: 1px solid var(--grey);
+      }
+      .links a {
+        font-family: 'IBM Plex Mono', ui-monospace, monospace;
+        font-size: 0.72rem;
+        color: var(--ink);
+        text-decoration: none;
+        padding: 6px 10px;
+        border-radius: 999px;
+        border: 1px solid var(--ink);
+        background: var(--ivory);
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <div class="brand">
+        <div class="mark">CK</div>
+        <div>
+          <div class="label">CKMOS Desktop · Online-First Shell</div>
+          <div style="font-weight: 700">University ERP</div>
+        </div>
+      </div>
+
+      <h1>Connect to your campus.</h1>
+      <p>
+        Enter your university’s CKMOS portal URL (HTTPS in production, or
+        <code>http://localhost:3000</code> locally). No student or staff records
+        are stored unencrypted on this computer.
+      </p>
+
+      <form id="connect-form" class="row">
+        <input
+          id="portal-url"
+          type="url"
+          placeholder="https://erp.university.edu"
+          required
+        />
+        <button type="submit">Open</button>
+      </form>
+
+      <div style="display: flex; gap: 8px; flex-wrap: wrap">
+        <button id="retry-btn" type="button" class="secondary">Check connection</button>
+      </div>
+
+      <div id="status" class="status">Checking http://localhost:3000 …</div>
+
+      <div class="links">
+        <a href="http://localhost:3000/login/admin">Admin Login</a>
+        <a href="http://localhost:3000/login/faculty">Faculty / HOD Login</a>
+        <a href="http://localhost:3000/login/student">Student Login</a>
+        <a href="http://localhost:3000/id-cards/verify">Verify ID Card</a>
+      </div>
+    </main>
+
+    <script>
+      const STORAGE_KEY = 'ckmos_desktop_portal_url';
+      const DEFAULT_URL = 'http://localhost:3000';
+      const input = document.getElementById('portal-url');
+      const statusEl = document.getElementById('status');
+      const form = document.getElementById('connect-form');
+      const retryBtn = document.getElementById('retry-btn');
+
+      const saved = localStorage.getItem(STORAGE_KEY) || DEFAULT_URL;
+      input.value = saved;
+
+      function isAllowedUrl(raw) {
+        try {
+          const u = new URL(raw);
+          if (u.protocol === 'https:') return true;
+          if (u.protocol === 'http:' && (u.hostname === 'localhost' || u.hostname === '127.0.0.1')) {
+            return true;
+          }
+          return false;
+        } catch {
+          return false;
+        }
+      }
+
+      async function probeAndOpen(target, autoRedirect) {
+        const clean = target.replace(/\/+$/, '');
+        if (!isAllowedUrl(clean)) {
+          statusEl.className = 'status';
+          statusEl.textContent = 'Blocked URL: use HTTPS (or http://localhost for dev).';
+          return;
+        }
+        statusEl.className = 'status';
+        statusEl.textContent = `Checking ${clean} …`;
+        try {
+          await fetch(clean, { mode: 'no-cors', cache: 'no-store' });
+          statusEl.className = 'status ok';
+          statusEl.textContent = `Connected to ${clean}`;
+          localStorage.setItem(STORAGE_KEY, clean);
+          if (autoRedirect) window.location.assign(clean);
+        } catch {
+          statusEl.className = 'status';
+          statusEl.textContent = `Cannot reach ${clean}. Start the server (pnpm dev) and retry.`;
+        }
+      }
+
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        void probeAndOpen(input.value.trim(), true);
+      });
+
+      retryBtn.addEventListener('click', () => {
+        void probeAndOpen(input.value.trim(), false);
+      });
+
+      void probeAndOpen(saved, false);
+    </script>
+  </body>
+</html>

@@ -37,7 +37,9 @@ __pycache__/
 venv/
 
 # Tauri / Rust (desktop)
-src-tauri/target/
+**/src-tauri/target/
+!apps/desktop/dist/
+!apps/desktop/dist/**
 
 # OS / Editor
 .DS_Store
