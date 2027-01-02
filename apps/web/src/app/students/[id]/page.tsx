@@ -126,6 +126,14 @@ export default function StudentProfilePage() {
     }
   }
 
+  const totalBilledPaise = invoices.reduce(
+    (sum, inv) => sum + BigInt(inv.amountPaise || '0'),
+    0n,
+  );
+  const totalPaidPaise = invoices.reduce(
+    (sum, inv) => sum + BigInt(inv.paidPaise || '0'),
+    0n,
+  );
   const totalBalancePaise = invoices.reduce(
     (sum, inv) => sum + BigInt(inv.balancePaise || '0'),
     0n,
@@ -139,7 +147,7 @@ export default function StudentProfilePage() {
   return (
     <AppShell>
       <div className="ck-bento-wrap">
-        <div style={{ marginBottom: 16 }}>
+        <div className="ck-no-print" style={{ marginBottom: 16 }}>
           <Link href="/students" className="ck-meta" style={{ textDecoration: 'underline', textUnderlineOffset: 3 }}>
             ← Back to student directory
           </Link>
@@ -165,8 +173,11 @@ export default function StudentProfilePage() {
                 <span className="ck-label">
                   Student Profile · {student.departmentCode} · {student.programmeCode}
                 </span>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <div className="ck-no-print" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                   <span className="ck-badge">{student.status}</span>
+                  <Button variant="secondary" onClick={() => window.print()}>
+                    Print statement / PDF
+                  </Button>
                   {isSuperAdmin && (
                     <>
                       <Button
@@ -284,8 +295,27 @@ export default function StudentProfilePage() {
               />
             </div>
 
-            <div className="ck-label" style={{ marginBottom: 8 }}>
-              Fee Invoices &amp; Receipts
+            <div
+              className="ck-print-only"
+              style={{
+                borderTop: '1px solid #d4d1c7',
+                borderBottom: '2px solid #171918',
+                padding: '10px 0',
+                marginBottom: 14,
+              }}
+            >
+              <div className="ck-label">CKMOS University ERP · Official Fee Statement &amp; Receipt Summary</div>
+              <div className="ck-meta" style={{ marginTop: 4 }}>
+                Billed: {formatMinorUnits(totalBilledPaise, currency)} · Paid: {formatMinorUnits(totalPaidPaise, currency)} · Balance: {formatMinorUnits(totalBalancePaise, currency)} · Printed {new Date().toLocaleDateString()}
+              </div>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
+              <div className="ck-label">
+                Fee Invoices &amp; Receipts
+              </div>
+              <span className="ck-meta">
+                Paid: {formatMinorUnits(totalPaidPaise, currency)} / {formatMinorUnits(totalBilledPaise, currency)}
+              </span>
             </div>
             <div className="ck-table-wrap">
               <table className="ck-table">
@@ -334,6 +364,20 @@ export default function StudentProfilePage() {
                   )}
                 </tbody>
               </table>
+            </div>
+            <div
+              className="ck-print-only"
+              style={{
+                marginTop: 28,
+                paddingTop: 12,
+                borderTop: '1px solid #d4d1c7',
+                display: 'flex',
+                justifyContent: 'space-between',
+                fontSize: '0.78rem',
+              }}
+            >
+              <span>Computer-generated fee statement · Exact integer-paise ledger · CKMOS</span>
+              <span>Accounts &amp; Finance Office</span>
             </div>
           </>
         ) : null}

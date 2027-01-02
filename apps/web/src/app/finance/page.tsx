@@ -1,15 +1,23 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import type { BulkInvoiceResultDto, FeeInvoiceDto } from '@ckmos/shared-types';
+import { formatMinorUnits } from '@ckmos/design-tokens';
+import type { BulkInvoiceResultDto, DepartmentDto, FeeInvoiceDto } from '@ckmos/shared-types';
 import { AppShell } from '@/components/AppShell';
 import { Button } from '@/components/Button';
+import { useFeedback } from '@/components/FeedbackProvider';
 import { FinanceLifecyclePanel } from '@/components/FinanceLifecyclePanel';
 import {
   bulkGenerateInvoicesApi,
+  fetchDepartments,
   fetchInvoices,
   verifyPaymentApi,
 } from '@/lib/api';
+
+function csvCell(value: string): string {
+  const safe = value.replace(/"/g, '""');
+  return `"${safe}"`;
+}
 
 const STATUS_FILTERS = ['', 'ISSUED', 'PARTIAL', 'PAID', 'OVERDUE'];
 
@@ -27,7 +35,9 @@ function rupeesStringToPaise(input: string): string | null {
 }
 
 export default function FinancePage() {
+  const { confirm, toast } = useFeedback();
   const [invoices, setInvoices] = useState<FeeInvoiceDto[]>([]);
+  const [departments, setDepartments] = useState<DepartmentDto[]>([]);
   const [statusFilter, setStatusFilter] = useState('');
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState(false);
@@ -80,11 +90,28 @@ export default function FinancePage() {
     void loadInvoices({ reset: true });
   }, [loadInvoices]);
 
+  useEffect(() => {
+    void fetchDepartments().then((res) => {
+      if (res.ok) setDepartments(res.data);
+    });
+  }, []);
+
   async function handleBulk(dryRun: boolean) {
     const amountPaise = rupeesStringToPaise(amountRupees);
     if (!amountPaise) {
       setError('Enter a valid positive amount in INR (up to 2 decimal places).');
       return;
+    }
+    if (!dryRun && preview) {
+      const confirmed = await confirm({
+        eyebrow: 'Finance · Issue Batch Invoices',
+        title: `Issue ${preview.matchedStudents} invoice(s)?`,
+        detail: `${feeHeadCode.trim().toUpperCase()} · ${preview.displayTotalAmount}${departmentCode ? ` · Dept ${departmentCode}` : ' · All departments'}`,
+        message: 'Invoices will be committed to the append-only fee ledger using integer minor units (paise).',
+        confirmLabel: `Issue ${preview.matchedStudents} invoice(s)`,
+        cancelLabel: 'Back to preview',
+      });
+      if (!confirmed) return;
     }
     setSubmittingBulk(true);
     setFeedback(null);
@@ -113,6 +140,16 @@ export default function FinancePage() {
   }
 
   async function handleQuickVerify(inv: FeeInvoiceDto) {
+    const confirmed = await confirm({
+      eyebrow: 'Finance · Record Settlement',
+      title: `Mark ${inv.invoiceNo} as paid?`,
+      detail: `${inv.studentName} (${inv.registrationNumber}) · ${inv.displayBalance}`,
+      message: 'This posts an idempotent payment settlement to the immutable fee ledger and updates the invoice balance.',
+      confirmLabel: 'Verify paid',
+      cancelLabel: 'Cancel',
+    });
+    if (!confirmed) return;
+
     setVerifyingId(inv.id);
     setError(null);
     setFeedback(null);
@@ -138,9 +175,71 @@ export default function FinancePage() {
     setVerifyingId(null);
   }
 
+  function handleExportCsv() {
+    if (invoices.length === 0) return;
+    const header = [
+      'Invoice No',
+      'Reg ID',
+      'Student',
+      'Fee Head',
+      'Due Date',
+      'Amount (Paise)',
+      'Amount',
+      'Balance (Paise)',
+      'Balance',
+      'Status',
+    ].join(',');
+    const rows = invoices.map((inv) =>
+      [
+        inv.invoiceNo,
+        inv.registrationNumber,
+        inv.studentName,
+        inv.feeHeadCode,
+        inv.dueDate,
+        inv.amountPaise,
+        inv.displayAmount,
+        inv.balancePaise,
+        inv.displayBalance,
+        inv.status,
+      ]
+        .map(csvCell)
+        .join(','),
+    );
+    const csv = `\uFEFF${header}\n${rows.join('\n')}`;
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `ckmos-invoices-${statusFilter || 'all'}.csv`.toLowerCase();
+    link.click();
+    URL.revokeObjectURL(url);
+    toast(`Exported ${invoices.length} invoice(s) to CSV.`, 'success', 'CSV exported');
+  }
+
+  const currency = invoices[0]?.currency ?? 'INR';
+  const loadedBilledPaise = invoices.reduce((sum, inv) => sum + BigInt(inv.amountPaise || '0'), 0n);
+  const loadedBalancePaise = invoices.reduce((sum, inv) => sum + BigInt(inv.balancePaise || '0'), 0n);
+  const openCount = invoices.filter(
+    (inv) => BigInt(inv.balancePaise || '0') > 0n && inv.status !== 'CANCELLED',
+  ).length;
+
   return (
     <AppShell>
       <div className="ck-workspace-wrap">
+        <div
+          className="ck-print-only"
+          style={{
+            borderBottom: '2px solid #171918',
+            paddingBottom: 10,
+            marginBottom: 14,
+          }}
+        >
+          <div className="ck-label">CKMOS University ERP · Fee Ledger Snapshot</div>
+          <div className="ck-meta" style={{ marginTop: 4 }}>
+            Filter: {statusFilter || 'ALL'} · Billed: {formatMinorUnits(loadedBilledPaise, currency)} · Outstanding: {formatMinorUnits(loadedBalancePaise, currency)} · Printed {new Date().toLocaleDateString()}
+          </div>
+        </div>
+
         <div
           style={{
             display: 'flex',
@@ -157,10 +256,16 @@ export default function FinancePage() {
               Fees &amp; invoices
             </h1>
           </div>
-          <span className="ck-meta">Showing {invoices.length} loaded invoice(s)</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <span className="ck-badge">Billed: {formatMinorUnits(loadedBilledPaise, currency)}</span>
+            <span className={loadedBalancePaise > 0n ? 'ck-badge ck-badge-yellow' : 'ck-badge ck-badge-mint'}>
+              Outstanding: {formatMinorUnits(loadedBalancePaise, currency)}
+            </span>
+            <span className="ck-meta">{openCount} open / {invoices.length} loaded</span>
+          </div>
         </div>
 
-        <section className="ck-card ck-card-compact" style={{ marginBottom: 18 }}>
+        <section className="ck-card ck-card-compact ck-no-print" style={{ marginBottom: 18 }}>
           <div className="ck-label">Bulk Invoice Generator (Dry-Run First)</div>
           <div className="ck-filter-bar" style={{ marginBottom: 0 }}>
             <input
@@ -186,14 +291,30 @@ export default function FinancePage() {
               value={dueDate}
               onChange={(e) => setDueDate(e.target.value)}
             />
-            <input
-              type="text"
-              className="ck-input"
-              aria-label="Department filter"
-              placeholder="Dept (optional, e.g. CSE)"
-              value={departmentCode}
-              onChange={(e) => setDepartmentCode(e.target.value)}
-            />
+            {departments.length > 0 ? (
+              <select
+                className="ck-select"
+                aria-label="Department filter"
+                value={departmentCode}
+                onChange={(e) => setDepartmentCode(e.target.value)}
+              >
+                <option value="">All departments</option>
+                {departments.map((d) => (
+                  <option key={d.id} value={d.code}>
+                    Dept: {d.code}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input
+                type="text"
+                className="ck-input"
+                aria-label="Department filter"
+                placeholder="Dept (optional)"
+                value={departmentCode}
+                onChange={(e) => setDepartmentCode(e.target.value)}
+              />
+            )}
             <Button
               variant="secondary"
               disabled={submittingBulk}
@@ -236,7 +357,7 @@ export default function FinancePage() {
           </div>
         )}
 
-        <div className="ck-filter-bar">
+        <div className="ck-filter-bar ck-no-print">
           <select
             className="ck-select"
             aria-label="Filter by invoice status"
@@ -249,6 +370,20 @@ export default function FinancePage() {
               </option>
             ))}
           </select>
+          <Button
+            variant="secondary"
+            disabled={invoices.length === 0}
+            onClick={handleExportCsv}
+          >
+            Export CSV
+          </Button>
+          <Button
+            variant="secondary"
+            disabled={invoices.length === 0}
+            onClick={() => window.print()}
+          >
+            Print ledger / PDF
+          </Button>
           <Button variant="secondary" onClick={() => void loadInvoices({ reset: true })}>
             Refresh
           </Button>
@@ -265,7 +400,7 @@ export default function FinancePage() {
                 <th className="num">Amount</th>
                 <th className="num">Balance</th>
                 <th>Status</th>
-                <th>Action</th>
+                <th className="ck-no-print">Action</th>
               </tr>
             </thead>
             <tbody>
@@ -310,7 +445,7 @@ export default function FinancePage() {
                       <td>
                         <span className={badgeClass}>{inv.status}</span>
                       </td>
-                      <td>
+                      <td className="ck-no-print">
                         {isOpen ? (
                           <Button
                             variant="secondary"
@@ -332,7 +467,7 @@ export default function FinancePage() {
         </div>
 
         {hasMore && !loading && (
-          <div style={{ marginTop: 16, display: 'flex', justifyContent: 'center' }}>
+          <div className="ck-no-print" style={{ marginTop: 16, display: 'flex', justifyContent: 'center' }}>
             <Button
               variant="secondary"
               disabled={loadingMore}
@@ -343,7 +478,9 @@ export default function FinancePage() {
           </div>
         )}
 
-        <FinanceLifecyclePanel />
+        <div className="ck-no-print">
+          <FinanceLifecyclePanel />
+        </div>
       </div>
     </AppShell>
   );

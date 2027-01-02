@@ -5,6 +5,7 @@ import type {
   AttendanceSessionSummaryDto,
   AttendanceStatus,
   CourseOfferingDto,
+  DepartmentDto,
   StudentSummaryDto,
 } from '@ckmos/shared-types';
 import { AppShell } from '@/components/AppShell';
@@ -12,6 +13,7 @@ import { Button } from '@/components/Button';
 import {
   fetchAttendanceSessions,
   fetchCourseOfferings,
+  fetchDepartments,
   fetchStudents,
   submitBatchAttendanceApi,
 } from '@/lib/api';
@@ -32,6 +34,7 @@ export default function AttendancePage() {
 
   // Batch submission state
   const [offerings, setOfferings] = useState<CourseOfferingDto[]>([]);
+  const [departments, setDepartments] = useState<DepartmentDto[]>([]);
   const [roster, setRoster] = useState<StudentSummaryDto[]>([]);
   const [marks, setMarks] = useState<Record<string, AttendanceStatus>>({});
   const [courseOfferingId, setCourseOfferingId] = useState('');
@@ -39,7 +42,7 @@ export default function AttendancePage() {
     new Date().toISOString().slice(0, 10),
   );
   const [slotNumber, setSlotNumber] = useState(1);
-  const [deptFilter, setDeptFilter] = useState('CSE');
+  const [deptFilter, setDeptFilter] = useState('');
   const [loadingRoster, setLoadingRoster] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
@@ -70,10 +73,14 @@ export default function AttendancePage() {
 
   useEffect(() => {
     void loadSessions({ reset: true });
-    void fetchCourseOfferings().then((res) => {
-      if (res.ok && res.data.length > 0) {
-        setOfferings(res.data);
-        setCourseOfferingId((prev) => prev || res.data[0].id);
+    void Promise.all([fetchCourseOfferings(), fetchDepartments()]).then(([offRes, deptRes]) => {
+      if (offRes.ok && offRes.data.length > 0) {
+        setOfferings(offRes.data);
+        setCourseOfferingId((prev) => prev || offRes.data[0].id);
+      }
+      if (deptRes.ok && deptRes.data.length > 0) {
+        setDepartments(deptRes.data);
+        setDeptFilter((prev) => prev || deptRes.data[0].code);
       }
     });
   }, [loadSessions]);
@@ -209,9 +216,10 @@ export default function AttendancePage() {
               value={deptFilter}
               onChange={(e) => setDeptFilter(e.target.value)}
             >
-              {['CSE', 'ECE', 'ME', 'MBA', 'BBA'].map((d) => (
-                <option key={d} value={d}>
-                  Dept: {d}
+              <option value="">All departments</option>
+              {departments.map((d) => (
+                <option key={d.id} value={d.code}>
+                  Dept: {d.code}
                 </option>
               ))}
             </select>
@@ -224,10 +232,23 @@ export default function AttendancePage() {
             </Button>
           </div>
 
-          {roster.length > 0 && (
+          {roster.length > 0 && (() => {
+            const counts: Record<AttendanceStatus, number> = {
+              PRESENT: 0,
+              ABSENT: 0,
+              LATE: 0,
+              EXCUSED: 0,
+            };
+            for (const s of roster) counts[marks[s.id] ?? 'PRESENT'] += 1;
+            return (
             <>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-                <span className="ck-meta">{roster.length} student(s) loaded</span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <span className="ck-meta">{roster.length} student(s)</span>
+                  <span className="ck-badge ck-badge-mint">P: {counts.PRESENT}</span>
+                  <span className="ck-badge ck-badge-yellow">A: {counts.ABSENT}</span>
+                  <span className="ck-badge">L: {counts.LATE} · E: {counts.EXCUSED}</span>
+                </div>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                   <Button variant="secondary" onClick={() => markAll('PRESENT')}>
                     Mark all present
@@ -296,7 +317,8 @@ export default function AttendancePage() {
                 </table>
               </div>
             </>
-          )}
+            );
+          })()}
         </section>
 
         {feedback && (

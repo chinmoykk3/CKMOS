@@ -40,6 +40,8 @@ jobs:
           pnpm --filter @ckmos/workflow-schema build
 
       - name: Validate schema and generate Prisma client
+        env:
+          DATABASE_URL: postgresql://ci:ci@localhost:5432/ckmos_ci?schema=public
         run: |
           pnpm --filter @ckmos/api exec prisma validate
           pnpm db:generate

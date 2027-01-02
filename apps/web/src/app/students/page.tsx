@@ -22,8 +22,6 @@ import {
 } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 
-const DEPARTMENTS = ['', 'CSE', 'ECE', 'ME', 'MBA', 'BBA'];
-
 const SAMPLE_CSV = [
   'registrationNumber,fullName,email,departmentCode,programmeCode,semester',
   'CKM26-CSE-2001,Ananya Iyer,ananya.iyer@example.edu,CSE,BTECH-CSE,1',
@@ -542,9 +540,10 @@ export default function StudentsPage() {
               value={department}
               onChange={(e) => setDepartment(e.target.value)}
             >
-              {DEPARTMENTS.map((code) => (
-                <option key={code || 'ALL'} value={code}>
-                  {code ? `Department: ${code}` : 'All departments'}
+              <option value="">All departments</option>
+              {departments.map((d) => (
+                <option key={d.id} value={d.code}>
+                  Department: {d.code}
                 </option>
               ))}
             </select>

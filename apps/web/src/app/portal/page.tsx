@@ -10,6 +10,7 @@ import type {
   TimetableSlotDto,
 } from '@ckmos/shared-types';
 import { AppShell } from '@/components/AppShell';
+import { Button } from '@/components/Button';
 import { StatCard } from '@/components/StatCard';
 import {
   fetchInvoices,
@@ -106,6 +107,10 @@ export default function StudentPortalPage() {
     student?.attendancePercent !== null &&
     student?.attendancePercent !== undefined &&
     student.attendancePercent < 75;
+  const gpa =
+    results.length > 0
+      ? (results.reduce((sum, r) => sum + Number(r.gradePoint || 0), 0) / results.length).toFixed(2)
+      : null;
 
   return (
     <AppShell>
@@ -270,7 +275,42 @@ export default function StudentPortalPage() {
               </section>
 
               <section className="ck-card ck-card-compact col-12">
-                <div className="ck-label">My Published Results</div>
+                {student && results.length > 0 && (
+                  <div
+                    className="ck-print-only"
+                    style={{
+                      borderBottom: '2px solid #171918',
+                      paddingBottom: 12,
+                      marginBottom: 14,
+                    }}
+                  >
+                    <div className="ck-label">CKMOS University ERP · Official Provisional Grade Card</div>
+                    <h2 style={{ margin: '4px 0 6px', fontSize: '1.4rem' }}>{student.fullName}</h2>
+                    <div className="ck-meta">
+                      Reg No: {student.registrationNumber} · Dept: {student.departmentCode} · Programme: {student.programmeCode} · Semester {student.semester}
+                    </div>
+                    <div className="ck-meta" style={{ marginTop: 4 }}>
+                      Generated: {new Date().toLocaleDateString()} · Provisional SGPA: {gpa ?? '—'}
+                    </div>
+                  </div>
+                )}
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                    <div className="ck-label">My Published Results</div>
+                    {gpa !== null && (
+                      <span className="ck-badge ck-badge-mint">SGPA {gpa}</span>
+                    )}
+                  </div>
+                  {results.length > 0 && (
+                    <Button
+                      variant="secondary"
+                      className="ck-no-print"
+                      onClick={() => window.print()}
+                    >
+                      Print transcript / PDF
+                    </Button>
+                  )}
+                </div>
                 <div className="ck-table-wrap">
                   <table className="ck-table">
                     <thead>
@@ -309,6 +349,22 @@ export default function StudentPortalPage() {
                     </tbody>
                   </table>
                 </div>
+                {results.length > 0 && (
+                  <div
+                    className="ck-print-only"
+                    style={{
+                      marginTop: 28,
+                      paddingTop: 12,
+                      borderTop: '1px solid #d4d1c7',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      fontSize: '0.78rem',
+                    }}
+                  >
+                    <span>Provisional computer-generated transcript · CKMOS</span>
+                    <span>Controller of Examinations</span>
+                  </div>
+                )}
               </section>
 
               <section className="ck-card ck-card-compact col-12">

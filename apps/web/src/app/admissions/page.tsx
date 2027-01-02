@@ -1,15 +1,24 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import type { DepartmentDto, ProgrammeDto } from '@ckmos/shared-types';
 import { AppShell } from '@/components/AppShell';
 import { Button } from '@/components/Button';
+import { useFeedback } from '@/components/FeedbackProvider';
 import {
   fetchAdmissionApplications,
+  fetchDepartments,
+  fetchProgrammes,
   submitAdmissionApplicationApi,
   transitionAdmissionStatusApi,
   type AdmissionApplicationView,
   type AdmissionStatusView,
 } from '@/lib/api';
+
+function csvCell(value: string): string {
+  const safe = value.replace(/"/g, '""');
+  return `"${safe}"`;
+}
 
 const REQUIRED_FALLBACK = ['HIGH_SCHOOL_MARKSHEET', 'ID_PROOF', 'TRANSFER_CERTIFICATE'];
 
@@ -35,8 +44,11 @@ function nextActions(status: AdmissionStatusView): AdmissionStatusView[] {
 }
 
 export default function AdmissionsPage() {
+  const { confirm, toast } = useFeedback();
   const [apps, setApps] = useState<AdmissionApplicationView[]>([]);
   const [requiredDocs, setRequiredDocs] = useState<string[]>(REQUIRED_FALLBACK);
+  const [departments, setDepartments] = useState<DepartmentDto[]>([]);
+  const [programmes, setProgrammes] = useState<ProgrammeDto[]>([]);
   const [statusFilter, setStatusFilter] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -44,10 +56,77 @@ export default function AdmissionsPage() {
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
-  const [dept, setDept] = useState('CSE');
-  const [programme, setProgramme] = useState('BTECH-CSE');
+  const [dept, setDept] = useState('');
+  const [programme, setProgramme] = useState('');
   const [checkedDocs, setCheckedDocs] = useState<string[]>(['ID_PROOF']);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    void Promise.all([fetchDepartments(), fetchProgrammes()]).then(([dRes, pRes]) => {
+      const loadedDepts = dRes.ok ? dRes.data : [];
+      const loadedProgs = pRes.ok ? pRes.data : [];
+      if (loadedDepts.length > 0) {
+        setDepartments(loadedDepts);
+      }
+      if (loadedProgs.length > 0) {
+        setProgrammes(loadedProgs);
+      }
+      const initialDept = loadedDepts[0]?.code ?? '';
+      setDept((prev) => prev || initialDept);
+      const matchingProg =
+        loadedProgs.find((p) => !initialDept || p.departmentCode === initialDept) ??
+        loadedProgs[0];
+      if (matchingProg) {
+        setProgramme((prev) => prev || matchingProg.code);
+      }
+    });
+  }, []);
+
+  const deptProgrammes = programmes.filter((p) => !dept || p.departmentCode === dept);
+  const progChoices = deptProgrammes.length > 0 ? deptProgrammes : programmes;
+
+  function handleDeptChange(nextDept: string) {
+    setDept(nextDept);
+    const matching = programmes.find((p) => p.departmentCode === nextDept);
+    if (matching) {
+      setProgramme(matching.code);
+    }
+  }
+
+  function handleExportCsv() {
+    if (apps.length === 0) return;
+    const header = [
+      'Application No',
+      'Applicant Name',
+      'Email',
+      'Department',
+      'Programme',
+      'Status',
+      'Missing Documents',
+    ].join(',');
+    const rows = apps.map((app) =>
+      [
+        app.applicationNo,
+        app.applicantName,
+        app.applicantEmail,
+        app.departmentCode,
+        app.programmeCode,
+        app.status,
+        app.missingDocs.join(' | '),
+      ]
+        .map(csvCell)
+        .join(','),
+    );
+    const csv = `\uFEFF${header}\n${rows.join('\n')}`;
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `ckmos-admissions-${statusFilter || 'all'}.csv`.toLowerCase();
+    link.click();
+    URL.revokeObjectURL(url);
+    toast(`Exported ${apps.length} application(s) to CSV.`, 'success', 'CSV exported');
+  }
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -74,8 +153,8 @@ export default function AdmissionsPage() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!name.trim() || !email.trim()) {
-      setError('Enter applicant name and email.');
+    if (!name.trim() || !email.trim() || !dept.trim() || !programme.trim()) {
+      setError('Enter applicant name, email, department, and programme.');
       return;
     }
     setSubmitting(true);
@@ -101,10 +180,28 @@ export default function AdmissionsPage() {
     setSubmitting(false);
   }
 
-  async function handleTransition(id: string, next: AdmissionStatusView) {
+  async function handleTransition(app: AdmissionApplicationView, next: AdmissionStatusView) {
+    if (next === 'REJECTED' || next === 'ENROLLED') {
+      const ok = await confirm({
+        eyebrow: next === 'REJECTED' ? 'Admissions · Reject Application' : 'Admissions · Enroll Applicant',
+        title:
+          next === 'REJECTED'
+            ? `Reject ${app.applicantName}?`
+            : `Mark ${app.applicantName} as enrolled?`,
+        detail: `${app.applicationNo} · ${app.departmentCode} · ${app.programmeCode}`,
+        message:
+          next === 'REJECTED'
+            ? 'This application will move to REJECTED and no further review transitions will be available.'
+            : 'Confirm that all required documents and fee clearances are complete before enrolling.',
+        confirmLabel: next === 'REJECTED' ? 'Reject application' : 'Mark enrolled',
+        cancelLabel: 'Cancel',
+        tone: next === 'REJECTED' ? 'danger' : 'default',
+      });
+      if (!ok) return;
+    }
     setError(null);
     setFeedback(null);
-    const res = await transitionAdmissionStatusApi(id, next);
+    const res = await transitionAdmissionStatusApi(app.id, next);
     if (res.ok) {
       setFeedback(`Updated ${res.data.applicationNo} → ${res.data.status}.`);
       await load();
@@ -132,7 +229,7 @@ export default function AdmissionsPage() {
               Applications intake
             </h1>
           </div>
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             <select
               className="ck-select"
               aria-label="Filter by status"
@@ -147,6 +244,13 @@ export default function AdmissionsPage() {
               <option value="ENROLLED">ENROLLED</option>
               <option value="REJECTED">REJECTED</option>
             </select>
+            <Button
+              variant="secondary"
+              disabled={apps.length === 0}
+              onClick={handleExportCsv}
+            >
+              Export CSV
+            </Button>
             <Button variant="secondary" onClick={() => void load()}>
               Refresh
             </Button>
@@ -172,21 +276,55 @@ export default function AdmissionsPage() {
               onChange={(e) => setEmail(e.target.value)}
               style={{ flex: 1, minWidth: 200 }}
             />
-            <select className="ck-select" value={dept} onChange={(e) => setDept(e.target.value)}>
-              <option value="CSE">CSE</option>
-              <option value="ECE">ECE</option>
-              <option value="ME">ME</option>
-              <option value="MBA">MBA</option>
-              <option value="BBA">BBA</option>
-            </select>
-            <input
-              type="text"
-              className="ck-input"
-              placeholder="Programme code"
-              value={programme}
-              onChange={(e) => setProgramme(e.target.value)}
-              style={{ width: 140 }}
-            />
+            {departments.length > 0 ? (
+              <select
+                className="ck-select"
+                aria-label="Department"
+                value={dept}
+                onChange={(e) => handleDeptChange(e.target.value)}
+              >
+                {departments.map((d) => (
+                  <option key={d.id} value={d.code}>
+                    {d.code} — {d.name}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input
+                type="text"
+                className="ck-input"
+                aria-label="Department code"
+                placeholder="Dept code"
+                value={dept}
+                onChange={(e) => setDept(e.target.value.toUpperCase())}
+                style={{ width: 120 }}
+              />
+            )}
+            {progChoices.length > 0 ? (
+              <select
+                className="ck-select"
+                aria-label="Programme"
+                value={programme}
+                onChange={(e) => setProgramme(e.target.value)}
+                style={{ minWidth: 180 }}
+              >
+                {progChoices.map((p) => (
+                  <option key={p.id} value={p.code}>
+                    {p.code} — {p.name}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input
+                type="text"
+                className="ck-input"
+                aria-label="Programme code"
+                placeholder="Programme code"
+                value={programme}
+                onChange={(e) => setProgramme(e.target.value)}
+                style={{ width: 150 }}
+              />
+            )}
             <Button type="submit" variant="primary" disabled={submitting}>
               {submitting ? 'Submitting…' : 'Submit application'}
             </Button>
@@ -269,7 +407,7 @@ export default function AdmissionsPage() {
                           <Button
                             key={next}
                             variant={next === 'APPROVED' || next === 'ENROLLED' ? 'primary' : 'secondary'}
-                            onClick={() => void handleTransition(app.id, next)}
+                            onClick={() => void handleTransition(app, next)}
                           >
                             {next.replace('_', ' ')}
                           </Button>
