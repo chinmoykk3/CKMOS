@@ -21,9 +21,7 @@ import {
 } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 
-function csvCell(value: string): string {
-  return `"${value.replace(/"/g, '""')}"`;
-}
+import { downloadCsv } from '@/lib/csv';
 
 export default function ExaminationsPage() {
   const { session } = useAuth();
@@ -136,27 +134,18 @@ export default function ExaminationsPage() {
 
   function handleExportCsv() {
     if (exams.length === 0) return;
-    const header = ['Title', 'Date', 'Max Marks', 'Submitted Entries', 'Status', 'Offering ID'].join(',');
-    const rows = exams.map((exam) =>
-      [
+    downloadCsv(
+      'ckmos-examinations.csv',
+      ['Title', 'Date', 'Max Marks', 'Submitted Entries', 'Status', 'Offering ID'],
+      exams.map((exam) => [
         exam.title,
         exam.examDate,
-        String(exam.maxMarks),
-        String(exam.submittedCount),
+        exam.maxMarks,
+        exam.submittedCount,
         exam.status,
         exam.courseOfferingId,
-      ]
-        .map(csvCell)
-        .join(','),
+      ]),
     );
-    const csv = `\uFEFF${header}\n${rows.join('\n')}`;
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'ckmos-examinations.csv';
-    link.click();
-    URL.revokeObjectURL(url);
     toast(`Exported ${exams.length} exam(s) to CSV.`, 'success', 'CSV exported');
   }
 

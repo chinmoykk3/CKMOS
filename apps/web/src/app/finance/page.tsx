@@ -14,10 +14,7 @@ import {
   verifyPaymentApi,
 } from '@/lib/api';
 
-function csvCell(value: string): string {
-  const safe = value.replace(/"/g, '""');
-  return `"${safe}"`;
-}
+import { downloadCsv } from '@/lib/csv';
 
 const STATUS_FILTERS = ['', 'ISSUED', 'PARTIAL', 'PAID', 'OVERDUE'];
 
@@ -177,20 +174,21 @@ export default function FinancePage() {
 
   function handleExportCsv() {
     if (invoices.length === 0) return;
-    const header = [
-      'Invoice No',
-      'Reg ID',
-      'Student',
-      'Fee Head',
-      'Due Date',
-      'Amount (Paise)',
-      'Amount',
-      'Balance (Paise)',
-      'Balance',
-      'Status',
-    ].join(',');
-    const rows = invoices.map((inv) =>
+    downloadCsv(
+      `ckmos-invoices-${statusFilter || 'all'}.csv`.toLowerCase(),
       [
+        'Invoice No',
+        'Reg ID',
+        'Student',
+        'Fee Head',
+        'Due Date',
+        'Amount (Paise)',
+        'Amount',
+        'Balance (Paise)',
+        'Balance',
+        'Status',
+      ],
+      invoices.map((inv) => [
         inv.invoiceNo,
         inv.registrationNumber,
         inv.studentName,
@@ -201,18 +199,8 @@ export default function FinancePage() {
         inv.balancePaise,
         inv.displayBalance,
         inv.status,
-      ]
-        .map(csvCell)
-        .join(','),
+      ]),
     );
-    const csv = `\uFEFF${header}\n${rows.join('\n')}`;
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `ckmos-invoices-${statusFilter || 'all'}.csv`.toLowerCase();
-    link.click();
-    URL.revokeObjectURL(url);
     toast(`Exported ${invoices.length} invoice(s) to CSV.`, 'success', 'CSV exported');
   }
 

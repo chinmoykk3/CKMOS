@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AppShell } from '@/components/AppShell';
 import { Button } from '@/components/Button';
+import { useFeedback } from '@/components/FeedbackProvider';
 import {
   createGrievanceApi,
   fetchGrievances,
@@ -10,6 +11,7 @@ import {
   type GrievanceTicketView,
 } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { downloadCsv } from '@/lib/csv';
 
 const CATEGORIES: GrievanceTicketView['category'][] = [
   'ACADEMIC',
@@ -41,6 +43,7 @@ function statusBadge(status: string): string {
 
 export default function GrievancesPage() {
   const { session } = useAuth();
+  const { confirm, toast } = useFeedback();
   const isAdmin = session?.portal === 'admin';
   const isHod =
     session?.portal === 'faculty' &&
@@ -113,6 +116,25 @@ export default function GrievancesPage() {
 
   async function handleTransition(nextStatus: GrievanceTicketView['status']) {
     if (!activeTicket) return;
+    if (nextStatus === 'ESCALATED' || nextStatus === 'CLOSED') {
+      const confirmed = await confirm({
+        eyebrow: nextStatus === 'ESCALATED' ? 'Grievances · Escalate Ticket' : 'Grievances · Close Ticket',
+        title:
+          nextStatus === 'ESCALATED'
+            ? `Escalate ${activeTicket.ticketNo}?`
+            : `Close ${activeTicket.ticketNo}?`,
+        detail: `${activeTicket.subject} · ${activeTicket.category} · ${activeTicket.priority}`,
+        message:
+          nextStatus === 'ESCALATED'
+            ? 'Escalating flags this ticket for higher administrative review.'
+            : 'Closed tickets are finalized and archived from active triage queues.',
+        confirmLabel: nextStatus === 'ESCALATED' ? 'Escalate ticket' : 'Close ticket',
+        cancelLabel: 'Cancel',
+        tone: nextStatus === 'ESCALATED' ? 'danger' : 'default',
+      });
+      if (!confirmed) return;
+    }
+
     setActing(true);
     setError(null);
     setNotice(null);
@@ -128,6 +150,26 @@ export default function GrievancesPage() {
     } else {
       setError(res.error);
     }
+  }
+
+  function handleExportCsv() {
+    if (tickets.length === 0) return;
+    downloadCsv(
+      `ckmos-grievances-${statusFilter.toLowerCase()}.csv`,
+      ['Ticket No', 'Subject', 'Category', 'Priority', 'Status', 'Created By', 'Assigned Role', 'Dept', 'Resolution Note'],
+      tickets.map((t) => [
+        t.ticketNo,
+        t.subject,
+        t.category,
+        t.priority,
+        t.status,
+        t.createdByName,
+        t.assignedToRole,
+        t.departmentCode ?? '',
+        t.resolutionNote ?? '',
+      ]),
+    );
+    toast(`Exported ${tickets.length} grievance ticket(s) to CSV.`, 'success', 'CSV exported');
   }
 
   return (
@@ -174,6 +216,9 @@ export default function GrievancesPage() {
                 <option key={c} value={c}>{c}</option>
               ))}
             </select>
+            <Button variant="secondary" disabled={tickets.length === 0} onClick={handleExportCsv}>
+              Export CSV
+            </Button>
           </div>
         </div>
 

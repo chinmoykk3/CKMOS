@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AppShell } from '@/components/AppShell';
 import { Button } from '@/components/Button';
+import { useFeedback } from '@/components/FeedbackProvider';
 import {
   fetchPlacementsSnapshot,
   postPlacementsJson,
@@ -10,6 +11,15 @@ import {
   type PlacementDriveView,
 } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { downloadCsv } from '@/lib/csv';
+
+function rupeesStringToPaise(input: string): string | null {
+  const cleaned = input.trim().replace(/,/g, '');
+  if (!/^\d+(\.\d{1,2})?$/.test(cleaned)) return null;
+  const [rupees, frac = ''] = cleaned.split('.');
+  const total = BigInt(rupees) * 100n + BigInt(frac.padEnd(2, '0'));
+  return total > 0n ? total.toString() : null;
+}
 
 function stageBadge(status: string): string {
   if (status === 'ACCEPTED' || status === 'OFFERED' || status === 'OPEN') return 'ck-badge ck-badge-mint';
@@ -19,6 +29,7 @@ function stageBadge(status: string): string {
 
 export default function PlacementsPage() {
   const { session } = useAuth();
+  const { confirm, toast } = useFeedback();
   const isAdmin = session?.portal === 'admin';
   const isStudent = session?.portal === 'student';
 
@@ -29,11 +40,11 @@ export default function PlacementsPage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  // Admin: create drive
+  // Admin: create drive (CTC entered in INR rupees, converted to integer paise with BigInt)
   const [companyName, setCompanyName] = useState('');
   const [roleTitle, setRoleTitle] = useState('');
   const [location, setLocation] = useState('Bengaluru');
-  const [packagePaise, setPackagePaise] = useState('120000000'); // ₹12,00,000
+  const [packageRupees, setPackageRupees] = useState('1200000'); // ₹12,00,000
   const [deptsRaw, setDeptsRaw] = useState('');
   const [driveDate, setDriveDate] = useState(() => new Date().toISOString().slice(0, 10));
 
@@ -54,6 +65,11 @@ export default function PlacementsPage() {
 
   async function handleCreateDrive(e: React.FormEvent) {
     e.preventDefault();
+    const convertedPaise = rupeesStringToPaise(packageRupees);
+    if (!convertedPaise) {
+      setError('Enter a valid positive CTC amount in INR (up to 2 decimal places).');
+      return;
+    }
     setSaving(true);
     setError(null);
     setNotice(null);
@@ -65,7 +81,7 @@ export default function PlacementsPage() {
       companyName,
       roleTitle,
       location,
-      packagePaise,
+      packagePaise: convertedPaise,
       eligibleDepts,
       driveDate,
     });
@@ -91,11 +107,36 @@ export default function PlacementsPage() {
     } else setError(res.error);
   }
 
-  async function handleTransition(id: string, status: PlacementApplicationView['status'], offerPaise?: string) {
+  async function handleTransition(
+    app: PlacementApplicationView,
+    status: PlacementApplicationView['status'],
+    offerPaise?: string,
+  ) {
+    if (status === 'OFFERED' || status === 'ACCEPTED' || status === 'REJECTED') {
+      const confirmed = await confirm({
+        eyebrow: `Placements · ${status === 'OFFERED' ? 'Issue Offer' : status === 'ACCEPTED' ? 'Accept Offer' : 'Decline Offer'}`,
+        title:
+          status === 'OFFERED'
+            ? `Extend offer to ${app.studentName}?`
+            : status === 'ACCEPTED'
+              ? `Accept offer from ${app.companyName}?`
+              : `Decline offer from ${app.companyName}?`,
+        detail: `${app.companyName} · ${app.roleTitle}${app.displayOffer ? ` · ${app.displayOffer}` : ''}`,
+        message:
+          status === 'REJECTED'
+            ? 'Declining an offer is final and updates the placement pipeline.'
+            : 'This updates the official campus placement application status.',
+        confirmLabel: status === 'OFFERED' ? 'Issue offer' : status === 'ACCEPTED' ? 'Accept offer' : 'Decline offer',
+        cancelLabel: 'Cancel',
+        tone: status === 'REJECTED' ? 'danger' : 'default',
+      });
+      if (!confirmed) return;
+    }
+
     setSaving(true);
     setError(null);
     setNotice(null);
-    const res = await postPlacementsJson(`applications/${encodeURIComponent(id)}/transition`, {
+    const res = await postPlacementsJson(`applications/${encodeURIComponent(app.id)}/transition`, {
       status,
       ...(offerPaise ? { offerPaise } : {}),
     });
@@ -106,16 +147,62 @@ export default function PlacementsPage() {
     } else setError(res.error);
   }
 
+  function handleExportDrives() {
+    if (drives.length === 0) return;
+    downloadCsv(
+      'ckmos-placement-drives.csv',
+      ['Drive Code', 'Company', 'Role', 'Location', 'Package', 'Eligible Depts', 'Date', 'Status'],
+      drives.map((d) => [
+        d.driveCode,
+        d.companyName,
+        d.roleTitle,
+        d.location,
+        d.displayPackage,
+        d.eligibleDepts.length ? d.eligibleDepts.join(' | ') : 'ALL',
+        d.driveDate,
+        d.status,
+      ]),
+    );
+    toast(`Exported ${drives.length} drive(s) to CSV.`, 'success', 'CSV exported');
+  }
+
+  function handleExportApplications() {
+    if (applications.length === 0) return;
+    downloadCsv(
+      'ckmos-placement-applications.csv',
+      ['Candidate', 'Email', 'Company', 'Role', 'Offer', 'Stage'],
+      applications.map((a) => [
+        a.studentName,
+        a.studentEmail,
+        a.companyName,
+        a.roleTitle,
+        a.displayOffer ?? '',
+        a.status,
+      ]),
+    );
+    toast(`Exported ${applications.length} application(s) to CSV.`, 'success', 'CSV exported');
+  }
+
   return (
     <AppShell>
       <div className="ck-workspace-wrap">
-        <div style={{ marginBottom: 14 }}>
-          <div className="ck-label">
-            Career Services · {isAdmin ? 'Placement Console' : isStudent ? 'Drives & My Offers' : 'Department Placement Overview'}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', flexWrap: 'wrap', gap: 12, marginBottom: 14 }}>
+          <div>
+            <div className="ck-label">
+              Career Services · {isAdmin ? 'Placement Console' : isStudent ? 'Drives & My Offers' : 'Department Placement Overview'}
+            </div>
+            <h1 style={{ margin: '4px 0 0', fontSize: '1.75rem', letterSpacing: '-0.02em' }}>
+              Placements &amp; Alumni Drives
+            </h1>
           </div>
-          <h1 style={{ margin: '4px 0 0', fontSize: '1.75rem', letterSpacing: '-0.02em' }}>
-            Placements &amp; Alumni Drives
-          </h1>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <Button variant="secondary" disabled={drives.length === 0} onClick={handleExportDrives}>
+              Export drives CSV
+            </Button>
+            <Button variant="secondary" disabled={applications.length === 0} onClick={handleExportApplications}>
+              Export pipeline CSV
+            </Button>
+          </div>
         </div>
 
         {notice && <div className="ck-notice" style={{ background: 'var(--mint)' }} role="status"><span>{notice}</span></div>}
@@ -128,7 +215,7 @@ export default function PlacementsPage() {
               <input className="ck-input" placeholder="Company" value={companyName} onChange={(e) => setCompanyName(e.target.value)} required style={{ minWidth: 150 }} />
               <input className="ck-input" placeholder="Role title" value={roleTitle} onChange={(e) => setRoleTitle(e.target.value)} required style={{ minWidth: 150 }} />
               <input className="ck-input" placeholder="Location" value={location} onChange={(e) => setLocation(e.target.value)} style={{ width: 120 }} />
-              <input className="ck-input ck-mono-id" placeholder="CTC paise" value={packagePaise} onChange={(e) => setPackagePaise(e.target.value)} style={{ width: 130 }} />
+              <input className="ck-input ck-mono-id" placeholder="CTC in ₹ (e.g. 1200000)" aria-label="CTC package in INR" value={packageRupees} onChange={(e) => setPackageRupees(e.target.value)} style={{ width: 170 }} />
               <input className="ck-input ck-mono-id" placeholder="Depts (blank=all)" value={deptsRaw} onChange={(e) => setDeptsRaw(e.target.value)} style={{ width: 145 }} />
               <input className="ck-input ck-mono-id" type="date" value={driveDate} onChange={(e) => setDriveDate(e.target.value)} required />
               <Button variant="primary" type="submit" disabled={saving}>Post drive</Button>
@@ -196,21 +283,21 @@ export default function PlacementsPage() {
                         <td>
                           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                             {isAdmin && a.status === 'APPLIED' && (
-                              <Button variant="secondary" disabled={saving} onClick={() => void handleTransition(a.id, 'SHORTLISTED')}>
+                              <Button variant="secondary" disabled={saving} onClick={() => void handleTransition(a, 'SHORTLISTED')}>
                                 Shortlist
                               </Button>
                             )}
                             {isAdmin && (a.status === 'APPLIED' || a.status === 'SHORTLISTED') && (
-                              <Button variant="primary" disabled={saving} onClick={() => void handleTransition(a.id, 'OFFERED', drives.find((d) => d.id === a.driveId)?.packagePaise)}>
+                              <Button variant="primary" disabled={saving} onClick={() => void handleTransition(a, 'OFFERED', drives.find((d) => d.id === a.driveId)?.packagePaise)}>
                                 Offer
                               </Button>
                             )}
                             {isStudent && a.status === 'OFFERED' && (
                               <>
-                                <Button variant="primary" disabled={saving} onClick={() => void handleTransition(a.id, 'ACCEPTED')}>
+                                <Button variant="primary" disabled={saving} onClick={() => void handleTransition(a, 'ACCEPTED')}>
                                   Accept
                                 </Button>
-                                <Button variant="secondary" disabled={saving} onClick={() => void handleTransition(a.id, 'REJECTED')}>
+                                <Button variant="secondary" disabled={saving} onClick={() => void handleTransition(a, 'REJECTED')}>
                                   Decline
                                 </Button>
                               </>

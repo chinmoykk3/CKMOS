@@ -8,7 +8,7 @@
     "start": "next start -p 3000",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "tsc -p tsconfig.json --noEmit",
-    "test": "node --test src/lib/routes.test.mjs"
+    "test": "node --test src/lib/routes.test.mjs src/lib/csv.test.mjs"
   },
   "dependencies": {
     "@ckmos/design-tokens": "workspace:*",

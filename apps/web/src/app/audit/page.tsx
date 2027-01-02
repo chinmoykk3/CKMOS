@@ -46,9 +46,7 @@ const ENTITY_FILTERS = [
   'Report',
 ];
 
-function csvCell(value: string): string {
-  return `"${value.replace(/"/g, '""')}"`;
-}
+import { downloadCsv } from '@/lib/csv';
 
 export default function AuditPage() {
   const { toast } = useFeedback();
@@ -111,27 +109,18 @@ export default function AuditPage() {
 
   function handleExportCsv() {
     if (visibleEvents.length === 0) return;
-    const header = ['Time (UTC)', 'Action', 'Entity Type', 'Entity ID', 'Metadata', 'Request ID'].join(',');
-    const rows = visibleEvents.map((ev) =>
-      [
+    downloadCsv(
+      `ckmos-audit-${entityType || 'all'}.csv`.toLowerCase(),
+      ['Time (UTC)', 'Action', 'Entity Type', 'Entity ID', 'Metadata', 'Request ID'],
+      visibleEvents.map((ev) => [
         ev.createdAt,
         ev.action,
         ev.entityType,
         ev.entityId,
         ev.metadata ? JSON.stringify(ev.metadata) : '',
         ev.requestId ?? '',
-      ]
-        .map(csvCell)
-        .join(','),
+      ]),
     );
-    const csv = `\uFEFF${header}\n${rows.join('\n')}`;
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `ckmos-audit-${entityType || 'all'}.csv`.toLowerCase();
-    link.click();
-    URL.revokeObjectURL(url);
     toast(`Exported ${visibleEvents.length} audit event(s) to CSV.`, 'success', 'CSV exported');
   }
 

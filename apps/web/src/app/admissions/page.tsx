@@ -15,10 +15,7 @@ import {
   type AdmissionStatusView,
 } from '@/lib/api';
 
-function csvCell(value: string): string {
-  const safe = value.replace(/"/g, '""');
-  return `"${safe}"`;
-}
+import { downloadCsv } from '@/lib/csv';
 
 const REQUIRED_FALLBACK = ['HIGH_SCHOOL_MARKSHEET', 'ID_PROOF', 'TRANSFER_CERTIFICATE'];
 
@@ -95,17 +92,18 @@ export default function AdmissionsPage() {
 
   function handleExportCsv() {
     if (apps.length === 0) return;
-    const header = [
-      'Application No',
-      'Applicant Name',
-      'Email',
-      'Department',
-      'Programme',
-      'Status',
-      'Missing Documents',
-    ].join(',');
-    const rows = apps.map((app) =>
+    downloadCsv(
+      `ckmos-admissions-${statusFilter || 'all'}.csv`.toLowerCase(),
       [
+        'Application No',
+        'Applicant Name',
+        'Email',
+        'Department',
+        'Programme',
+        'Status',
+        'Missing Documents',
+      ],
+      apps.map((app) => [
         app.applicationNo,
         app.applicantName,
         app.applicantEmail,
@@ -113,18 +111,8 @@ export default function AdmissionsPage() {
         app.programmeCode,
         app.status,
         app.missingDocs.join(' | '),
-      ]
-        .map(csvCell)
-        .join(','),
+      ]),
     );
-    const csv = `\uFEFF${header}\n${rows.join('\n')}`;
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `ckmos-admissions-${statusFilter || 'all'}.csv`.toLowerCase();
-    link.click();
-    URL.revokeObjectURL(url);
     toast(`Exported ${apps.length} application(s) to CSV.`, 'success', 'CSV exported');
   }
 

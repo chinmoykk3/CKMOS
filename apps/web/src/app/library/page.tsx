@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AppShell } from '@/components/AppShell';
 import { Button } from '@/components/Button';
+import { useFeedback } from '@/components/FeedbackProvider';
 import {
   addLibraryBookApi,
   fetchLibraryBooks,
@@ -13,9 +14,11 @@ import {
   type LibraryLoanView,
 } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { downloadCsv } from '@/lib/csv';
 
 export default function LibraryPage() {
   const { session } = useAuth();
+  const { confirm, toast } = useFeedback();
   const isAdmin = session?.portal === 'admin';
 
   const [books, setBooks] = useState<LibraryBookView[]>([]);
@@ -103,16 +106,63 @@ export default function LibraryPage() {
     } else setError(res.error);
   }
 
-  async function handleReturn(id: string) {
+  async function handleReturn(loan: LibraryLoanView) {
+    const confirmed = await confirm({
+      eyebrow: 'Library · Check In Book',
+      title: `Mark "${loan.bookTitle}" returned?`,
+      detail: `${loan.borrowerName} (${loan.borrowerEmail}) · Due ${loan.dueDate}${loan.overdueDays > 0 ? ` · ${loan.overdueDays}d late` : ''}`,
+      message: 'This increments available catalog stock and calculates any overdue fine in integer paise.',
+      confirmLabel: 'Confirm return',
+      cancelLabel: 'Cancel',
+    });
+    if (!confirmed) return;
+
     setSaving(true);
     setError(null);
     setNotice(null);
-    const res = await returnLibraryLoanApi(id);
+    const res = await returnLibraryLoanApi(loan.id);
     setSaving(false);
     if (res.ok) {
       setNotice(`Returned "${res.data.bookTitle}" · fine: ${res.data.displayFine}.`);
       await load();
     } else setError(res.error);
+  }
+
+  function handleExportCatalog() {
+    if (books.length === 0) return;
+    downloadCsv(
+      'ckmos-library-catalog.csv',
+      ['Title', 'Author', 'ISBN', 'Category', 'Shelf', 'Available Copies', 'Total Copies'],
+      books.map((b) => [
+        b.title,
+        b.author,
+        b.isbn,
+        b.category,
+        b.shelfCode ?? '',
+        b.availableCopies,
+        b.totalCopies,
+      ]),
+    );
+    toast(`Exported ${books.length} catalog title(s) to CSV.`, 'success', 'CSV exported');
+  }
+
+  function handleExportLoans() {
+    if (loans.length === 0) return;
+    downloadCsv(
+      `ckmos-library-loans-${loanFilter.toLowerCase()}.csv`,
+      ['Book Title', 'ISBN', 'Borrower', 'Email', 'Due Date', 'Overdue Days', 'Status', 'Fine'],
+      loans.map((l) => [
+        l.bookTitle,
+        l.bookIsbn,
+        l.borrowerName,
+        l.borrowerEmail,
+        l.dueDate,
+        l.overdueDays,
+        l.status,
+        l.displayFine,
+      ]),
+    );
+    toast(`Exported ${loans.length} loan record(s) to CSV.`, 'success', 'CSV exported');
   }
 
   return (
@@ -136,14 +186,19 @@ export default function LibraryPage() {
               Library
             </h1>
           </div>
-          <input
-            type="search"
-            className="ck-input"
-            placeholder="Search title, author, or ISBN…"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            style={{ minWidth: 240 }}
-          />
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <input
+              type="search"
+              className="ck-input"
+              placeholder="Search title, author, or ISBN…"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              style={{ minWidth: 240 }}
+            />
+            <Button variant="secondary" disabled={books.length === 0} onClick={handleExportCatalog}>
+              Export catalog CSV
+            </Button>
+          </div>
         </div>
 
         {notice && (
@@ -250,11 +305,16 @@ export default function LibraryPage() {
           <section className="ck-card ck-card-compact">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
               <div className="ck-label">{isAdmin ? 'All Loans' : 'My Loans'} ({loans.length})</div>
-              <select className="ck-select" value={loanFilter} onChange={(e) => setLoanFilter(e.target.value as 'ALL' | 'ISSUED' | 'RETURNED')}>
-                <option value="ALL">Status: ALL</option>
-                <option value="ISSUED">ISSUED</option>
-                <option value="RETURNED">RETURNED</option>
-              </select>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                <select className="ck-select" value={loanFilter} onChange={(e) => setLoanFilter(e.target.value as 'ALL' | 'ISSUED' | 'RETURNED')}>
+                  <option value="ALL">Status: ALL</option>
+                  <option value="ISSUED">ISSUED</option>
+                  <option value="RETURNED">RETURNED</option>
+                </select>
+                <Button variant="secondary" disabled={loans.length === 0} onClick={handleExportLoans}>
+                  Export loans CSV
+                </Button>
+              </div>
             </div>
             {loans.length === 0 ? (
               <p className="ck-card-context" style={{ margin: 0 }}>
@@ -297,7 +357,7 @@ export default function LibraryPage() {
                         {isAdmin && (
                           <td>
                             {l.status === 'ISSUED' ? (
-                              <Button variant="secondary" disabled={saving} onClick={() => void handleReturn(l.id)}>
+                              <Button variant="secondary" disabled={saving} onClick={() => void handleReturn(l)}>
                                 Mark returned
                               </Button>
                             ) : '—'}

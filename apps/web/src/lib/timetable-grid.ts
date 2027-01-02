@@ -1,4 +1,5 @@
 import type { TimetableSlotDto } from '@ckmos/shared-types';
+import { buildCsv } from './csv-format.mjs';
 
 export const DAY_COLUMNS = [
   { day: 1, short: 'Mon', full: 'Monday' },
@@ -121,14 +122,6 @@ export function computeTimetableStats(slots: TimetableSlotDto[]): TimetableStats
   };
 }
 
-function escapeCsvCell(value: string): string {
-  const normalized = value.replace(/\r?\n/g, ' ');
-  if (/[",]/.test(normalized)) {
-    return `"${normalized.replace(/"/g, '""')}"`;
-  }
-  return normalized;
-}
-
 export function buildTimetableCsv(slots: TimetableSlotDto[]): string {
   const sorted = [...slots].sort((a, b) => {
     if (a.dayOfWeek !== b.dayOfWeek) return a.dayOfWeek - b.dayOfWeek;
@@ -137,26 +130,17 @@ export function buildTimetableCsv(slots: TimetableSlotDto[]): string {
     return a.room.localeCompare(b.room);
   });
 
-  const header = ['Day', 'Start Time', 'End Time', 'Course Code', 'Section', 'Course Title', 'Room', 'Faculty'];
-  const lines = [header.join(',')];
-
-  for (const slot of sorted) {
-    lines.push(
-      [
-        DAY_NAME_MAP[slot.dayOfWeek] ?? String(slot.dayOfWeek),
-        slot.startTime,
-        slot.endTime,
-        slot.courseCode,
-        slot.sectionCode,
-        slot.courseTitle,
-        slot.room,
-        slot.facultyName,
-      ]
-        .map(escapeCsvCell)
-        .join(','),
-    );
-  }
-
-  // UTF-8 BOM ensures Excel opens names/symbols cleanly
-  return `\uFEFF${lines.join('\r\n')}`;
+  return buildCsv(
+    ['Day', 'Start Time', 'End Time', 'Course Code', 'Section', 'Course Title', 'Room', 'Faculty'],
+    sorted.map((slot) => [
+      DAY_NAME_MAP[slot.dayOfWeek] ?? String(slot.dayOfWeek),
+      slot.startTime,
+      slot.endTime,
+      slot.courseCode,
+      slot.sectionCode,
+      slot.courseTitle,
+      slot.room,
+      slot.facultyName,
+    ]),
+  );
 }

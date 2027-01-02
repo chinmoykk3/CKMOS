@@ -6,6 +6,7 @@ import { Button } from '@/components/Button';
 import { useFeedback } from '@/components/FeedbackProvider';
 import { fetchEvents, postEventJson, type CampusEventView } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { downloadCsv } from '@/lib/csv';
 
 const EVENT_TYPES: Array<'ALL' | CampusEventView['eventType']> = [
   'ALL',
@@ -25,7 +26,7 @@ function typeBadge(t: string): string {
 
 export default function CalendarPage() {
   const { session } = useAuth();
-  const { confirm } = useFeedback();
+  const { confirm, toast } = useFeedback();
   const isAdmin = session?.portal === 'admin';
   const isHod = session?.portal === 'faculty' && Boolean(session.user.isHod || session.user.roles?.includes('HOD'));
   const canCreate = isAdmin || isHod;
@@ -111,6 +112,24 @@ export default function CalendarPage() {
     } else setError(res.error);
   }
 
+  function handleExportCsv() {
+    if (events.length === 0) return;
+    downloadCsv(
+      `ckmos-calendar-${filter.toLowerCase()}.csv`,
+      ['Title', 'Type', 'Location', 'Start Date', 'End Date', 'RSVPs', 'Capacity'],
+      events.map((ev) => [
+        ev.title,
+        ev.eventType,
+        ev.location,
+        ev.startDate,
+        ev.endDate,
+        ev.rsvpCount,
+        ev.capacity ?? '',
+      ]),
+    );
+    toast(`Exported ${events.length} event(s) to CSV.`, 'success', 'CSV exported');
+  }
+
   return (
     <AppShell>
       <div className="ck-workspace-wrap">
@@ -121,7 +140,7 @@ export default function CalendarPage() {
               Events &amp; Calendar
             </h1>
           </div>
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
             {EVENT_TYPES.map((t) => (
               <button
                 key={t}
@@ -133,6 +152,9 @@ export default function CalendarPage() {
                 {t}
               </button>
             ))}
+            <Button variant="secondary" disabled={events.length === 0} onClick={handleExportCsv}>
+              Export CSV
+            </Button>
           </div>
         </div>
 

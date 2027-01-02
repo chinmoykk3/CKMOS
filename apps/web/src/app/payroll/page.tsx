@@ -13,9 +13,7 @@ import {
 } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 
-function csvCell(value: string): string {
-  return `"${value.replace(/"/g, '""')}"`;
-}
+import { downloadCsv } from '@/lib/csv';
 
 export default function PayrollPage() {
   const { session } = useAuth();
@@ -84,19 +82,20 @@ export default function PayrollPage() {
 
   function handleExportCsv() {
     if (slips.length === 0) return;
-    const header = [
-      'Period',
-      'Employee Code',
-      'Employee Name',
-      'Designation',
-      'Basic',
-      'Allowances',
-      'Deductions',
-      'Net Pay',
-      'Status',
-    ].join(',');
-    const rows = slips.map((s) =>
+    downloadCsv(
+      'ckmos-payslips.csv',
       [
+        'Period',
+        'Employee Code',
+        'Employee Name',
+        'Designation',
+        'Basic',
+        'Allowances',
+        'Deductions',
+        'Net Pay',
+        'Status',
+      ],
+      slips.map((s) => [
         s.periodMonth,
         s.employeeCode,
         s.employeeName,
@@ -106,18 +105,8 @@ export default function PayrollPage() {
         s.displayDeductions,
         s.displayNet,
         s.status,
-      ]
-        .map(csvCell)
-        .join(','),
+      ]),
     );
-    const csv = `\uFEFF${header}\n${rows.join('\n')}`;
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'ckmos-payslips.csv';
-    link.click();
-    URL.revokeObjectURL(url);
     toast(`Exported ${slips.length} payslip(s) to CSV.`, 'success', 'CSV exported');
   }
 
