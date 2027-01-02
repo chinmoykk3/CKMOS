@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AppShell } from '@/components/AppShell';
 import { Button } from '@/components/Button';
+import { useFeedback } from '@/components/FeedbackProvider';
 import {
   fetchPayrollRuns,
   fetchPayrollSlips,
@@ -12,8 +13,13 @@ import {
 } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 
+function csvCell(value: string): string {
+  return `"${value.replace(/"/g, '""')}"`;
+}
+
 export default function PayrollPage() {
   const { session } = useAuth();
+  const { confirm, toast } = useFeedback();
   const isAdmin = session?.portal === 'admin';
 
   const [runs, setRuns] = useState<PayrollRunView[]>([]);
@@ -54,11 +60,21 @@ export default function PayrollPage() {
     } else setError(res.error);
   }
 
-  async function handleApproveRun(id: string) {
+  async function handleApproveRun(run: PayrollRunView) {
+    const confirmed = await confirm({
+      eyebrow: 'Payroll · Approve Monthly Run',
+      title: `Approve ${run.periodMonth} payroll?`,
+      detail: `${run.staffCount} staff · Total net ${run.displayTotalNet}`,
+      message: 'Approving finalizes all payslips in this period and makes them immutable for payout processing.',
+      confirmLabel: 'Approve run',
+      cancelLabel: 'Cancel',
+    });
+    if (!confirmed) return;
+
     setSaving(true);
     setError(null);
     setNotice(null);
-    const res = await postHrJson(`runs/${encodeURIComponent(id)}/approve`, {});
+    const res = await postHrJson(`runs/${encodeURIComponent(run.id)}/approve`, {});
     setSaving(false);
     if (res.ok) {
       setNotice(`Approved payroll run for ${res.data.periodMonth}.`);
@@ -66,23 +82,85 @@ export default function PayrollPage() {
     } else setError(res.error);
   }
 
+  function handleExportCsv() {
+    if (slips.length === 0) return;
+    const header = [
+      'Period',
+      'Employee Code',
+      'Employee Name',
+      'Designation',
+      'Basic',
+      'Allowances',
+      'Deductions',
+      'Net Pay',
+      'Status',
+    ].join(',');
+    const rows = slips.map((s) =>
+      [
+        s.periodMonth,
+        s.employeeCode,
+        s.employeeName,
+        s.designation,
+        s.displayBasic,
+        s.displayAllowances,
+        s.displayDeductions,
+        s.displayNet,
+        s.status,
+      ]
+        .map(csvCell)
+        .join(','),
+    );
+    const csv = `\uFEFF${header}\n${rows.join('\n')}`;
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'ckmos-payslips.csv';
+    link.click();
+    URL.revokeObjectURL(url);
+    toast(`Exported ${slips.length} payslip(s) to CSV.`, 'success', 'CSV exported');
+  }
+
   return (
     <AppShell>
       <div className="ck-workspace-wrap">
-        <div style={{ marginBottom: 14 }}>
-          <div className="ck-label">
-            HR &amp; Payroll · {isAdmin ? 'Institution Payroll Console' : 'My Payslips'}
+        <div
+          className="ck-print-only"
+          style={{ borderBottom: '2px solid #171918', paddingBottom: 10, marginBottom: 14 }}
+        >
+          <div className="ck-label">CKMOS University ERP · {isAdmin ? 'Payroll Register' : 'Employee Payslip Statement'}</div>
+          <div className="ck-meta" style={{ marginTop: 4 }}>
+            {slips.length} payslip(s) · Printed {new Date().toLocaleDateString()}
           </div>
-          <h1 style={{ margin: '4px 0 0', fontSize: '1.75rem', letterSpacing: '-0.02em' }}>
-            HR &amp; Payroll
-          </h1>
+        </div>
+
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', flexWrap: 'wrap', gap: 12, marginBottom: 14 }}>
+          <div>
+            <div className="ck-label">
+              HR &amp; Payroll · {isAdmin ? 'Institution Payroll Console' : 'My Payslips'}
+            </div>
+            <h1 style={{ margin: '4px 0 0', fontSize: '1.75rem', letterSpacing: '-0.02em' }}>
+              HR &amp; Payroll
+            </h1>
+          </div>
+          <div className="ck-no-print" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <Button variant="secondary" disabled={slips.length === 0} onClick={handleExportCsv}>
+              Export CSV
+            </Button>
+            <Button variant="secondary" disabled={slips.length === 0} onClick={() => window.print()}>
+              Print / PDF
+            </Button>
+            <Button variant="secondary" onClick={() => void load()}>
+              Refresh
+            </Button>
+          </div>
         </div>
 
         {notice && <div className="ck-notice" style={{ background: 'var(--mint)' }} role="status"><span>{notice}</span></div>}
         {error && <div className="ck-notice ck-notice-warn" role="alert"><span>{error}</span></div>}
 
         {isAdmin && (
-          <div style={{ display: 'grid', gap: 16, marginBottom: 16 }}>
+          <div className="ck-no-print" style={{ display: 'grid', gap: 16, marginBottom: 16 }}>
             <section className="ck-card ck-card-compact">
               <div className="ck-label">Generate Monthly Payroll Run</div>
               <form onSubmit={(e) => void handleGenerateRun(e)} style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -121,7 +199,7 @@ export default function PayrollPage() {
                           <td><span className={r.status === 'APPROVED' ? 'ck-badge ck-badge-mint' : 'ck-badge ck-badge-yellow'}>{r.status}</span></td>
                           <td>
                             {r.status === 'DRAFT' ? (
-                              <Button variant="primary" disabled={saving} onClick={() => void handleApproveRun(r.id)}>
+                              <Button variant="primary" disabled={saving} onClick={() => void handleApproveRun(r)}>
                                 Approve run
                               </Button>
                             ) : '—'}

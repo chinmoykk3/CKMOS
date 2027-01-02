@@ -3,14 +3,17 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import type {
   CourseOfferingDto,
+  DepartmentDto,
   ExamDto,
   StudentSummaryDto,
 } from '@ckmos/shared-types';
 import { AppShell } from '@/components/AppShell';
 import { Button } from '@/components/Button';
+import { useFeedback } from '@/components/FeedbackProvider';
 import {
   createExamApi,
   fetchCourseOfferings,
+  fetchDepartments,
   fetchExams,
   fetchStudents,
   submitMarksApi,
@@ -18,11 +21,17 @@ import {
 } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 
+function csvCell(value: string): string {
+  return `"${value.replace(/"/g, '""')}"`;
+}
+
 export default function ExaminationsPage() {
   const { session } = useAuth();
+  const { confirm, toast } = useFeedback();
   const isAdmin = session?.portal === 'admin';
   const [exams, setExams] = useState<ExamDto[]>([]);
   const [offerings, setOfferings] = useState<CourseOfferingDto[]>([]);
+  const [departments, setDepartments] = useState<DepartmentDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -36,6 +45,7 @@ export default function ExaminationsPage() {
 
   // Inline marks entry drawer state
   const [activeExam, setActiveExam] = useState<ExamDto | null>(null);
+  const [rosterDept, setRosterDept] = useState('');
   const [roster, setRoster] = useState<StudentSummaryDto[]>([]);
   const [marksMap, setMarksMap] = useState<Record<string, string>>({});
   const [loadingRoster, setLoadingRoster] = useState(false);
@@ -45,7 +55,11 @@ export default function ExaminationsPage() {
   const loadAll = useCallback(async () => {
     setLoading(true);
     setError(null);
-    const [examsRes, offRes] = await Promise.all([fetchExams(), fetchCourseOfferings()]);
+    const [examsRes, offRes, deptRes] = await Promise.all([
+      fetchExams(),
+      fetchCourseOfferings(),
+      fetchDepartments(),
+    ]);
     if (examsRes.ok) {
       setExams(examsRes.data);
     } else {
@@ -55,6 +69,9 @@ export default function ExaminationsPage() {
     if (offRes.ok && offRes.data.length > 0) {
       setOfferings(offRes.data);
       setCourseOfferingId((prev) => prev || offRes.data[0].id);
+    }
+    if (deptRes.ok) {
+      setDepartments(deptRes.data);
     }
     setLoading(false);
   }, []);
@@ -90,21 +107,57 @@ export default function ExaminationsPage() {
     setCreating(false);
   }
 
-  async function openMarksEntry(exam: ExamDto) {
-    setActiveExam(exam);
+  async function loadExamRoster(deptCode: string) {
     setLoadingRoster(true);
     setError(null);
-    setFeedback(null);
-    const res = await fetchStudents({ limit: 30 });
+    const res = await fetchStudents({
+      department: deptCode || undefined,
+      limit: 100,
+    });
     if (res.ok) {
       setRoster(res.data.data);
-      const initial: Record<string, string> = {};
-      for (const s of res.data.data) initial[s.id] = '';
-      setMarksMap(initial);
+      setMarksMap((prev) => {
+        const next: Record<string, string> = {};
+        for (const s of res.data.data) next[s.id] = prev[s.id] ?? '';
+        return next;
+      });
     } else {
       setError(res.error);
     }
     setLoadingRoster(false);
+  }
+
+  async function openMarksEntry(exam: ExamDto) {
+    setActiveExam(exam);
+    setMarksMap({});
+    setFeedback(null);
+    await loadExamRoster(rosterDept);
+  }
+
+  function handleExportCsv() {
+    if (exams.length === 0) return;
+    const header = ['Title', 'Date', 'Max Marks', 'Submitted Entries', 'Status', 'Offering ID'].join(',');
+    const rows = exams.map((exam) =>
+      [
+        exam.title,
+        exam.examDate,
+        String(exam.maxMarks),
+        String(exam.submittedCount),
+        exam.status,
+        exam.courseOfferingId,
+      ]
+        .map(csvCell)
+        .join(','),
+    );
+    const csv = `\uFEFF${header}\n${rows.join('\n')}`;
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'ckmos-examinations.csv';
+    link.click();
+    URL.revokeObjectURL(url);
+    toast(`Exported ${exams.length} exam(s) to CSV.`, 'success', 'CSV exported');
   }
 
   async function handleSubmitMarks() {
@@ -138,6 +191,25 @@ export default function ExaminationsPage() {
   }
 
   async function handleTransition(exam: ExamDto, action: 'approve' | 'publish') {
+    const confirmed = await confirm({
+      eyebrow:
+        action === 'publish'
+          ? 'Examinations · Publish Results'
+          : 'Examinations · Approve Results',
+      title:
+        action === 'publish'
+          ? `Publish "${exam.title}" to students?`
+          : `Approve "${exam.title}" results?`,
+      detail: `${exam.examDate} · ${exam.submittedCount} entries · Max ${exam.maxMarks}`,
+      message:
+        action === 'publish'
+          ? 'Published results become immediately visible in the Student Portal and official grade cards.'
+          : 'Approved results move to the final publication queue for Admin release.',
+      confirmLabel: action === 'publish' ? 'Publish results' : 'Approve results',
+      cancelLabel: 'Cancel',
+    });
+    if (!confirmed) return;
+
     setTransitioningId(exam.id);
     setError(null);
     setFeedback(null);
@@ -155,9 +227,31 @@ export default function ExaminationsPage() {
     setTransitioningId(null);
   }
 
+  const enteredValues = roster
+    .map((s) => (marksMap[s.id] ?? '').trim())
+    .filter((v) => v !== '')
+    .map((v) => Number(v))
+    .filter((n) => Number.isFinite(n));
+  const avgMark =
+    enteredValues.length > 0
+      ? (enteredValues.reduce((sum, n) => sum + n, 0) / enteredValues.length).toFixed(1)
+      : null;
+  const maxEntered = enteredValues.length > 0 ? Math.max(...enteredValues) : null;
+  const minEntered = enteredValues.length > 0 ? Math.min(...enteredValues) : null;
+
   return (
     <AppShell>
       <div className="ck-workspace-wrap">
+        <div
+          className="ck-print-only"
+          style={{ borderBottom: '2px solid #171918', paddingBottom: 10, marginBottom: 14 }}
+        >
+          <div className="ck-label">CKMOS University ERP · Examination Schedule &amp; Status</div>
+          <div className="ck-meta" style={{ marginTop: 4 }}>
+            {exams.length} exam(s) · Printed {new Date().toLocaleDateString()}
+          </div>
+        </div>
+
         <div
           style={{
             display: 'flex',
@@ -174,12 +268,20 @@ export default function ExaminationsPage() {
               Examinations
             </h1>
           </div>
-          <Button variant="secondary" onClick={() => void loadAll()}>
-            Refresh
-          </Button>
+          <div className="ck-no-print" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <Button variant="secondary" disabled={exams.length === 0} onClick={handleExportCsv}>
+              Export CSV
+            </Button>
+            <Button variant="secondary" disabled={exams.length === 0} onClick={() => window.print()}>
+              Print / PDF
+            </Button>
+            <Button variant="secondary" onClick={() => void loadAll()}>
+              Refresh
+            </Button>
+          </div>
         </div>
 
-        <form onSubmit={handleCreateExam} className="ck-card ck-card-compact" style={{ marginBottom: 18 }}>
+        <form onSubmit={handleCreateExam} className="ck-card ck-card-compact ck-no-print" style={{ marginBottom: 18 }}>
           <div className="ck-label">Schedule Exam</div>
           <div className="ck-filter-bar" style={{ marginBottom: 0 }}>
             {offerings.length > 0 ? (
@@ -254,13 +356,32 @@ export default function ExaminationsPage() {
         )}
 
         {activeExam && (
-          <section className="ck-card ck-card-compact" style={{ marginBottom: 18 }}>
+          <section className="ck-card ck-card-compact ck-no-print" style={{ marginBottom: 18 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
               <div>
                 <div className="ck-label">Marks Entry · Max {activeExam.maxMarks}</div>
                 <h2 className="ck-card-title">{activeExam.title}</h2>
               </div>
-              <div style={{ display: 'flex', gap: 8 }}>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                {departments.length > 0 && (
+                  <select
+                    className="ck-select"
+                    aria-label="Filter marks roster by department"
+                    value={rosterDept}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setRosterDept(next);
+                      void loadExamRoster(next);
+                    }}
+                  >
+                    <option value="">All departments</option>
+                    {departments.map((d) => (
+                      <option key={d.id} value={d.code}>
+                        Dept: {d.code}
+                      </option>
+                    ))}
+                  </select>
+                )}
                 <Button variant="secondary" onClick={() => setActiveExam(null)}>
                   Cancel
                 </Button>
@@ -273,6 +394,21 @@ export default function ExaminationsPage() {
                 </Button>
               </div>
             </div>
+
+            {roster.length > 0 && (
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                <span className="ck-badge">
+                  Entered: {enteredValues.length} / {roster.length}
+                </span>
+                {avgMark !== null && (
+                  <>
+                    <span className="ck-badge ck-badge-mint">Avg: {avgMark}</span>
+                    <span className="ck-badge">High: {maxEntered}</span>
+                    <span className="ck-badge ck-badge-yellow">Low: {minEntered}</span>
+                  </>
+                )}
+              </div>
+            )}
 
             {loadingRoster ? (
               <div className="ck-skeleton" style={{ height: 120, width: '100%' }} />
@@ -325,7 +461,7 @@ export default function ExaminationsPage() {
                 <th className="num">Max</th>
                 <th className="num">Entries</th>
                 <th>Status</th>
-                <th>Actions</th>
+                <th className="ck-no-print">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -363,7 +499,7 @@ export default function ExaminationsPage() {
                       <td>
                         <span className={badgeClass}>{exam.status}</span>
                       </td>
-                      <td>
+                      <td className="ck-no-print">
                         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                           {exam.status !== 'PUBLISHED' && (
                             <Button

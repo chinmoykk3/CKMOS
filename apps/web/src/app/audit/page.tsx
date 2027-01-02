@@ -4,22 +4,57 @@ import React, { useCallback, useEffect, useState } from 'react';
 import type { AuditEventDto } from '@ckmos/shared-types';
 import { AppShell } from '@/components/AppShell';
 import { Button } from '@/components/Button';
+import { useFeedback } from '@/components/FeedbackProvider';
 import { fetchAuditEvents } from '@/lib/api';
 
 const ENTITY_FILTERS = [
   '',
   'Student',
+  'StaffProfile',
+  'Department',
+  'Programme',
+  'Course',
+  'FacultyAssignment',
+  'TimetableSlot',
+  'AdmissionApplication',
   'AttendanceSession',
+  'Assignment',
+  'Exam',
   'FeeInvoice',
   'Payment',
-  'Exam',
+  'Concession',
+  'Refund',
+  'ReconciliationBatch',
+  'PayrollRun',
+  'LeaveRequest',
+  'LibraryBook',
+  'LibraryLoan',
+  'HostelAllocation',
+  'TransportPass',
+  'PlacementDrive',
+  'GrievanceTicket',
+  'CampusEvent',
+  'Document',
+  'IdCard',
+  'Notification',
+  'User',
+  'UserMembership',
+  'WorkflowDefinition',
+  'WorkflowExecution',
+  'ApprovalRequest',
   'WebhookSubscription',
-  'Tenant',
+  'Report',
 ];
 
+function csvCell(value: string): string {
+  return `"${value.replace(/"/g, '""')}"`;
+}
+
 export default function AuditPage() {
+  const { toast } = useFeedback();
   const [events, setEvents] = useState<AuditEventDto[]>([]);
   const [entityType, setEntityType] = useState('');
+  const [search, setSearch] = useState('');
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -60,6 +95,46 @@ export default function AuditPage() {
     void loadEvents({ reset: true });
   }, [loadEvents]);
 
+  const q = search.trim().toLowerCase();
+  const visibleEvents = q
+    ? events.filter((ev) => {
+        const metaStr = ev.metadata ? JSON.stringify(ev.metadata).toLowerCase() : '';
+        return (
+          ev.action.toLowerCase().includes(q) ||
+          ev.entityType.toLowerCase().includes(q) ||
+          ev.entityId.toLowerCase().includes(q) ||
+          (ev.requestId ?? '').toLowerCase().includes(q) ||
+          metaStr.includes(q)
+        );
+      })
+    : events;
+
+  function handleExportCsv() {
+    if (visibleEvents.length === 0) return;
+    const header = ['Time (UTC)', 'Action', 'Entity Type', 'Entity ID', 'Metadata', 'Request ID'].join(',');
+    const rows = visibleEvents.map((ev) =>
+      [
+        ev.createdAt,
+        ev.action,
+        ev.entityType,
+        ev.entityId,
+        ev.metadata ? JSON.stringify(ev.metadata) : '',
+        ev.requestId ?? '',
+      ]
+        .map(csvCell)
+        .join(','),
+    );
+    const csv = `\uFEFF${header}\n${rows.join('\n')}`;
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `ckmos-audit-${entityType || 'all'}.csv`.toLowerCase();
+    link.click();
+    URL.revokeObjectURL(url);
+    toast(`Exported ${visibleEvents.length} audit event(s) to CSV.`, 'success', 'CSV exported');
+  }
+
   return (
     <AppShell>
       <div className="ck-workspace-wrap">
@@ -79,10 +154,21 @@ export default function AuditPage() {
               Audit log
             </h1>
           </div>
-          <span className="ck-meta">Showing {events.length} event(s)</span>
+          <span className="ck-meta">
+            Showing {visibleEvents.length} of {events.length} loaded event(s)
+          </span>
         </div>
 
         <div className="ck-filter-bar">
+          <input
+            type="search"
+            className="ck-input"
+            aria-label="Filter loaded audit events"
+            placeholder="Search action, ID, or metadata…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            style={{ minWidth: 230 }}
+          />
           <select
             className="ck-select"
             aria-label="Filter by entity type"
@@ -95,6 +181,13 @@ export default function AuditPage() {
               </option>
             ))}
           </select>
+          <Button
+            variant="secondary"
+            disabled={visibleEvents.length === 0}
+            onClick={handleExportCsv}
+          >
+            Export CSV
+          </Button>
           <Button variant="secondary" onClick={() => void loadEvents({ reset: true })}>
             Refresh
           </Button>
@@ -129,16 +222,18 @@ export default function AuditPage() {
                     </td>
                   </tr>
                 ))
-              ) : events.length === 0 ? (
+              ) : visibleEvents.length === 0 ? (
                 <tr>
                   <td colSpan={5} style={{ padding: 28 }}>
                     {error
                       ? 'Start PostgreSQL and the API, then select Refresh.'
-                      : 'No audit events recorded yet. Actions such as imports, attendance submits, and payments appear here automatically.'}
+                      : events.length > 0
+                        ? 'No loaded events matched your search query.'
+                        : 'No audit events recorded yet. Actions such as imports, attendance submits, and payments appear here automatically.'}
                   </td>
                 </tr>
               ) : (
-                events.map((ev) => (
+                visibleEvents.map((ev) => (
                   <tr key={ev.id}>
                     <td className="ck-mono-id">{ev.createdAt.replace('T', ' ').slice(0, 19)}</td>
                     <td>
