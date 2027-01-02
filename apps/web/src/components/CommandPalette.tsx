@@ -57,9 +57,10 @@ interface Props {
   portal: PortalKind;
   isHod: boolean;
   onLogout: () => void;
+  onOpenPassword?: (tab: 'self' | 'admin') => void;
 }
 
-export function CommandPalette({ routes, portal, isHod, onLogout }: Props) {
+export function CommandPalette({ routes, portal, isHod, onLogout, onOpenPassword }: Props) {
   const router = useRouter();
   const { session } = useAuth();
   const [mounted, setMounted] = useState(false);
@@ -259,6 +260,33 @@ export function CommandPalette({ routes, portal, isHod, onLogout }: Props) {
       });
     }
 
+    if (onOpenPassword) {
+      actions.push({
+        id: 'act-change-pw',
+        group: 'Actions',
+        label: 'Change my password',
+        meta: 'Account security · scrypt',
+        keywords: 'password security login credentials',
+        onSelect: () => {
+          closePalette();
+          onOpenPassword('self');
+        },
+      });
+      if (portal === 'admin' && session?.user.roles?.includes('SUPER_ADMIN')) {
+        actions.push({
+          id: 'act-reset-pw',
+          group: 'Actions',
+          label: 'Reset a user password',
+          meta: 'Admin · reset student, faculty, or HOD password',
+          keywords: 'password reset admin unlock account',
+          onSelect: () => {
+            closePalette();
+            onOpenPassword('admin');
+          },
+        });
+      }
+    }
+
     actions.push({
       id: 'act-logout',
       group: 'Actions',
@@ -272,7 +300,7 @@ export function CommandPalette({ routes, portal, isHod, onLogout }: Props) {
     });
 
     return [...pageItems, ...actions];
-  }, [routes, portal, isHod, router, closePalette, onLogout, session?.user.email]);
+  }, [routes, portal, isHod, router, closePalette, onLogout, onOpenPassword, session?.user.email, session?.user.roles]);
 
   const filteredEntries = useMemo<CommandEntry[]>(() => {
     const q = query.trim().toLowerCase();

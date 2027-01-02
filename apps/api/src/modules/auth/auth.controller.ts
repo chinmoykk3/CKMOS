@@ -7,16 +7,22 @@ import {
   NotFoundException,
   Post,
   Query,
+  Req,
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { ApiQuery, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiQuery, ApiTags } from '@nestjs/swagger';
+import type { Request } from 'express';
+import { randomUUID } from 'node:crypto';
 import type { RoleTemplate, ScopeType } from '@ckmos/shared-types';
-import { IsIn, IsOptional, IsString, MinLength } from 'class-validator';
+import { IsEmail, IsIn, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
 import { PrismaService } from '../../prisma/prisma.service';
+import { AuditService } from '../audit/audit.service';
 import { TenantService } from '../tenancy/tenant.service';
-import { Public } from './auth.decorators';
-import { verifyPassword } from './password';
+import { CurrentActor, Public, RequirePermissions } from './auth.decorators';
+import { hashPassword, verifyPassword } from './password';
+import type { AuthActor } from './rbac.policy';
+import { isSuperAdmin } from './scope-filter';
 import { type PortalKind, signPortalSessionToken } from './session-token';
 
 class CreatePortalSessionDto {
@@ -30,6 +36,27 @@ class CreatePortalSessionDto {
   @IsOptional()
   @IsString()
   password?: string;
+}
+
+class ChangePasswordDto {
+  @IsOptional()
+  @IsString()
+  currentPassword?: string;
+
+  @IsString()
+  @MinLength(8, { message: 'New password must be at least 8 characters long.' })
+  @MaxLength(128)
+  newPassword!: string;
+}
+
+class AdminResetPasswordDto {
+  @IsEmail()
+  email!: string;
+
+  @IsString()
+  @MinLength(8, { message: 'Temporary password must be at least 8 characters long.' })
+  @MaxLength(128)
+  newPassword!: string;
 }
 
 const ADMIN_DEMO_EMAILS = new Set([
@@ -54,6 +81,7 @@ export class AuthController {
     private readonly config: ConfigService,
     private readonly prisma: PrismaService,
     private readonly tenants: TenantService,
+    private readonly audit: AuditService,
   ) {}
 
   private assertDevPortalMode() {
@@ -500,5 +528,170 @@ export class AuthController {
   @Post('logout')
   logout() {
     return { ok: true };
+  }
+
+  /**
+   * Self-service password change/setup for any authenticated user.
+   * Requires currentPassword if a password is already set on the account.
+   */
+  @Post('change-password')
+  @ApiBearerAuth()
+  @ApiQuery({ name: 'tenant', required: false })
+  async changePassword(
+    @Body() dto: ChangePasswordDto,
+    @CurrentActor() actor: AuthActor | undefined,
+    @Req() req: Request & { requestId?: string },
+    @Query('tenant') tenantSlug?: string,
+  ) {
+    if (!actor?.email) {
+      throw new UnauthorizedException({
+        code: 'AUTH_REQUIRED',
+        message: 'Sign in before changing your password.',
+      });
+    }
+
+    const tenant = await this.tenants.resolveActiveTenant(tenantSlug);
+    const normalizedEmail = actor.email.trim().toLowerCase();
+    const existing = await this.prisma.user.findFirst({
+      where: { email: { equals: normalizedEmail, mode: 'insensitive' } },
+      select: { id: true, email: true, passwordHash: true, displayName: true },
+    });
+
+    if (existing?.passwordHash) {
+      if (!dto.currentPassword) {
+        throw new UnauthorizedException({
+          code: 'CURRENT_PASSWORD_REQUIRED',
+          message: 'Enter your current password to set a new one.',
+        });
+      }
+      if (!verifyPassword(dto.currentPassword, existing.passwordHash)) {
+        throw new UnauthorizedException({
+          code: 'INVALID_CREDENTIALS',
+          message: 'Current password is incorrect.',
+        });
+      }
+      if (verifyPassword(dto.newPassword, existing.passwordHash)) {
+        throw new BadRequestException({
+          code: 'SAME_PASSWORD',
+          message: 'Choose a different password from your current password.',
+        });
+      }
+    }
+
+    const newHash = hashPassword(dto.newPassword);
+    const saved = existing
+      ? await this.prisma.user.update({
+          where: { id: existing.id },
+          data: { passwordHash: newHash, isActive: true },
+          select: { id: true, email: true },
+        })
+      : await this.prisma.user.create({
+          data: {
+            oidcSubject: `local-user-${randomUUID()}`,
+            email: normalizedEmail,
+            displayName: actor.displayName || normalizedEmail,
+            passwordHash: newHash,
+            isActive: true,
+          },
+          select: { id: true, email: true },
+        });
+
+    await this.prisma.withTenant(tenant.id, async (tx) => {
+      await this.audit.record(tx, {
+        tenantId: tenant.id,
+        actorId: actor.userId,
+        action: 'PASSWORD_CHANGED',
+        entityType: 'User',
+        entityId: saved.id,
+        metadata: { email: saved.email, hadExistingPassword: Boolean(existing?.passwordHash) },
+        requestId: req.requestId,
+      });
+    });
+
+    return { ok: true, email: saved.email };
+  }
+
+  /**
+   * Strict SUPER_ADMIN password reset for any user, faculty, HOD, or student in the tenant.
+   */
+  @Post('admin/reset-password')
+  @ApiBearerAuth()
+  @RequirePermissions('tenant:manage')
+  @ApiQuery({ name: 'tenant', required: false })
+  async adminResetPassword(
+    @Body() dto: AdminResetPasswordDto,
+    @CurrentActor() actor: AuthActor | undefined,
+    @Req() req: Request & { requestId?: string },
+    @Query('tenant') tenantSlug?: string,
+  ) {
+    if (actor && !isSuperAdmin(actor)) {
+      throw new ForbiddenException({
+        code: 'SUPER_ADMIN_ONLY',
+        message: 'Only administrators can reset user passwords.',
+      });
+    }
+
+    const tenant = await this.tenants.resolveActiveTenant(tenantSlug);
+    const normalizedEmail = dto.email.trim().toLowerCase();
+
+    const [existingUser, staff, student] = await Promise.all([
+      this.prisma.user.findFirst({
+        where: { email: { equals: normalizedEmail, mode: 'insensitive' } },
+        select: { id: true, email: true, displayName: true },
+      }),
+      this.prisma.withTenant(tenant.id, (tx) =>
+        tx.staffProfile.findFirst({
+          where: { tenantId: tenant.id, email: { equals: normalizedEmail, mode: 'insensitive' } },
+          select: { id: true, fullName: true, email: true },
+        }),
+      ),
+      this.prisma.withTenant(tenant.id, (tx) =>
+        tx.student.findFirst({
+          where: { tenantId: tenant.id, email: { equals: normalizedEmail, mode: 'insensitive' } },
+          select: { id: true, fullName: true, email: true },
+        }),
+      ),
+    ]);
+
+    if (!existingUser && !staff && !student) {
+      throw new NotFoundException({
+        code: 'ACCOUNT_NOT_FOUND',
+        message: `No user, faculty, or student found with email "${normalizedEmail}".`,
+      });
+    }
+
+    const newHash = hashPassword(dto.newPassword);
+    const displayName = existingUser?.displayName || staff?.fullName || student?.fullName || normalizedEmail;
+
+    const saved = existingUser
+      ? await this.prisma.user.update({
+          where: { id: existingUser.id },
+          data: { passwordHash: newHash, isActive: true },
+          select: { id: true, email: true },
+        })
+      : await this.prisma.user.create({
+          data: {
+            oidcSubject: `local-user-${randomUUID()}`,
+            email: normalizedEmail,
+            displayName,
+            passwordHash: newHash,
+            isActive: true,
+          },
+          select: { id: true, email: true },
+        });
+
+    await this.prisma.withTenant(tenant.id, async (tx) => {
+      await this.audit.record(tx, {
+        tenantId: tenant.id,
+        actorId: actor?.userId,
+        action: 'PASSWORD_RESET_BY_ADMIN',
+        entityType: 'User',
+        entityId: saved.id,
+        metadata: { targetEmail: saved.email, targetDisplayName: displayName },
+        requestId: req.requestId,
+      });
+    });
+
+    return { ok: true, email: saved.email, displayName };
   }
 }

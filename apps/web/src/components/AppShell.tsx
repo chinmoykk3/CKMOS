@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
@@ -10,6 +10,7 @@ import {
   useAuth,
 } from '@/lib/auth';
 import { CommandPalette } from '@/components/CommandPalette';
+import { ChangePasswordModal } from '@/components/ChangePasswordModal';
 
 interface NavItem {
   href: string;
@@ -59,6 +60,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { session, hydrated, clearSession } = useAuth();
+  const [pwOpen, setPwOpen] = useState(false);
+  const [pwTab, setPwTab] = useState<'self' | 'admin'>('self');
 
   useEffect(() => {
     if (hydrated && !session) {
@@ -95,6 +98,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }
 
   const portal = session.portal;
+  const isSuperAdmin = Boolean(portal === 'admin' && session.user.roles?.includes('SUPER_ADMIN'));
   const isHod = portal === 'faculty' && Boolean(session.user.isHod || session.user.roles?.includes('HOD'));
   const badge = isHod
     ? { label: `HOD${session.user.departmentCode ? ` · ${session.user.departmentCode}` : ''}`, bg: 'var(--ink)', ink: 'var(--mint)' }
@@ -143,23 +147,45 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             >
               {badge.label}
             </span>
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="ck-meta"
-              style={{
-                background: 'none',
-                border: 'none',
-                padding: 0,
-                cursor: 'pointer',
-                textDecoration: 'underline',
-                textUnderlineOffset: 2,
-                fontSize: '0.72rem',
-                color: 'var(--ink)',
-              }}
-            >
-              Sign out
-            </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <button
+                type="button"
+                onClick={() => {
+                  setPwTab('self');
+                  setPwOpen(true);
+                }}
+                className="ck-meta"
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  padding: 0,
+                  cursor: 'pointer',
+                  textDecoration: 'underline',
+                  textUnderlineOffset: 2,
+                  fontSize: '0.72rem',
+                  color: 'var(--ink)',
+                }}
+              >
+                Password
+              </button>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="ck-meta"
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  padding: 0,
+                  cursor: 'pointer',
+                  textDecoration: 'underline',
+                  textUnderlineOffset: 2,
+                  fontSize: '0.72rem',
+                  color: 'var(--ink)',
+                }}
+              >
+                Sign out
+              </button>
+            </div>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
             <span style={{ fontWeight: 600, fontSize: '0.8rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
@@ -195,6 +221,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               portal={portal}
               isHod={isHod}
               onLogout={handleLogout}
+              onOpenPassword={(tab) => {
+                setPwTab(tab);
+                setPwOpen(true);
+              }}
             />
             <span className="ck-meta">@{session.tenantSlug} · INR (₹)</span>
           </div>
@@ -246,6 +276,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           })}
         </nav>
       </div>
+      <ChangePasswordModal
+        open={pwOpen}
+        onClose={() => setPwOpen(false)}
+        userEmail={session.user.email}
+        isSuperAdmin={isSuperAdmin}
+        initialTab={pwTab}
+      />
     </div>
   );
 }

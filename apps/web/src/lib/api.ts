@@ -72,6 +72,49 @@ export async function fetchOverviewSummary(): Promise<
   }
 }
 
+export async function changePasswordApi(payload: {
+  currentPassword?: string;
+  newPassword: string;
+}): Promise<{ ok: true; data: { ok: true; email: string } } | { ok: false; error: string }> {
+  try {
+    const res = await apiFetch(`${API_BASE}/auth/change-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true, data: await res.json() };
+  } catch {
+    return { ok: false, error: 'Network error while updating password.' };
+  }
+}
+
+export async function adminResetPasswordApi(payload: {
+  email: string;
+  newPassword: string;
+}): Promise<
+  | { ok: true; data: { ok: true; email: string; displayName: string } }
+  | { ok: false; error: string }
+> {
+  try {
+    const res = await apiFetch(`${API_BASE}/auth/admin/reset-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true, data: await res.json() };
+  } catch {
+    return { ok: false, error: 'Network error while resetting password.' };
+  }
+}
+
 export async function fetchStudents(params: {
   search?: string;
   department?: string;
