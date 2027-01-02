@@ -13,6 +13,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 
 from app.llm_provider import synthesize_answer
+from app.ocr_inspector import extract_candidate_fields_from_text, inspect_file_header
 from app.policy import (
     ActorContext,
     KnowledgeChunk,
@@ -61,6 +62,13 @@ class OcrReviewRequest(BaseModel):
     extracted_fields: dict[str, OcrFieldPayload]
     submitted_form: dict[str, str] = Field(default_factory=dict)
     confidence_threshold: float = Field(default=0.90, ge=0.0, le=1.0)
+
+
+class FileInspectRequest(BaseModel):
+    file_name: str = Field(min_length=1, max_length=200)
+    declared_mime: str = Field(min_length=3, max_length=100)
+    header_base64: str = Field(min_length=4, max_length=2048)
+    raw_text: str = Field(default="", max_length=50000)
 
 
 @app.get("/health")
@@ -114,4 +122,17 @@ def ocr_extract_review(req: OcrReviewRequest) -> dict[str, Any]:
         "has_flags": needs_review,
         "auto_rejected": False,  # OCR never auto-rejects consequential institutional decisions
         "fields": [f.__dict__ for f in fields],
+    }
+
+
+@app.post("/internal/v1/ocr/inspect-file", dependencies=[Depends(require_internal_key)])
+def ocr_inspect_file(req: FileInspectRequest) -> dict[str, Any]:
+    sig = inspect_file_header(req.declared_mime, req.header_base64)
+    extracted = extract_candidate_fields_from_text(req.raw_text)
+    return {
+        "file_name": req.file_name,
+        **sig,
+        "extracted_fields": extracted,
+        "decision": "QUARANTINED_FOR_REVIEW" if not sig["safe"] else "HUMAN_REVIEW_REQUIRED",
+        "auto_rejected": False,
     }

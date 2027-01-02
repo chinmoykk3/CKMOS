@@ -33,6 +33,7 @@ import {
   buildTenantStorageKey,
   createS3PresignedUrl,
   validateDocumentUploadMeta,
+  verifyUploadedMagicBytes,
 } from './s3-presign';
 
 export class OcrReviewProxyDto {
@@ -94,6 +95,13 @@ export class RequestUploadUrlDto {
   @IsOptional()
   @IsString()
   checksumSha256?: string;
+}
+
+export class VerifySignatureDto {
+  @ApiProperty({ description: 'Base64-encoded first 64-512 bytes of the uploaded file.' })
+  @IsString()
+  @MinLength(4)
+  headerBase64!: string;
 }
 
 @ApiTags('documents')
@@ -226,6 +234,63 @@ export class DocumentsController {
       expiresInSec: 300,
       scanStatus: doc.scanStatus,
     };
+  }
+
+  /**
+   * Verifies magic-byte signature of an uploaded document and marks it CLEAN or QUARANTINED.
+   */
+  @Post(':id/verify-signature')
+  @RequirePermissions('student:write')
+  @ApiQuery({ name: 'tenant', required: false })
+  async verifySignature(
+    @Param('id') id: string,
+    @Body() dto: VerifySignatureDto,
+    @CurrentActor() actor: AuthActor | undefined,
+    @Req() req: Request & { requestId?: string },
+    @Query('tenant') tenantSlug?: string,
+  ) {
+    const tenant = await this.tenants.resolveActiveTenant(tenantSlug);
+    const header = Buffer.from(dto.headerBase64, 'base64');
+
+    return this.prisma.withTenant(tenant.id, async (tx) => {
+      const doc = await tx.document.findFirst({
+        where: { id, tenantId: tenant.id },
+      });
+      if (!doc) {
+        throw new NotFoundException({
+          code: 'DOCUMENT_NOT_FOUND',
+          message: 'Document was not found in this institution.',
+        });
+      }
+
+      const result = verifyUploadedMagicBytes(doc.mimeType, header);
+      await tx.document.update({
+        where: { id: doc.id },
+        data: { scanStatus: result.scanStatus },
+      });
+
+      await this.audit.record(tx, {
+        tenantId: tenant.id,
+        actorId: actor?.userId,
+        action: 'DOCUMENT_SIGNATURE_VERIFIED',
+        entityType: 'Document',
+        entityId: doc.id,
+        metadata: {
+          declaredMime: doc.mimeType,
+          detectedMime: result.detectedMime,
+          scanStatus: result.scanStatus,
+          flags: result.flags,
+        },
+        requestId: req.requestId,
+      });
+
+      return {
+        documentId: doc.id,
+        fileName: doc.fileName,
+        declaredMime: doc.mimeType,
+        ...result,
+      };
+    });
   }
 
   @Get(':id/download-url')

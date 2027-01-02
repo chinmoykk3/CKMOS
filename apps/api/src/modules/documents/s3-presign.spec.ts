@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import {
   buildTenantStorageKey,
   createS3PresignedUrl,
+  detectMimeFromMagicBytes,
   MAX_DOCUMENT_BYTES,
   validateDocumentUploadMeta,
+  verifyUploadedMagicBytes,
 } from './s3-presign';
 
 describe('document validation and S3 SigV4 presigning', () => {
@@ -59,5 +61,23 @@ describe('document validation and S3 SigV4 presigning', () => {
     assert.ok(url.includes('X-Amz-Expires=300'));
     assert.ok(url.includes('X-Amz-Signature='));
     assert.equal(url.includes('super-secret-never-leak'), false);
+  });
+
+  it('verifies real magic bytes and quarantines disguised executables or MIME mismatches', () => {
+    const pdfBuf = Buffer.from('%PDF-1.7\n...');
+    assert.equal(detectMimeFromMagicBytes(pdfBuf), 'application/pdf');
+    assert.equal(verifyUploadedMagicBytes('application/pdf', pdfBuf).scanStatus, 'CLEAN');
+
+    const exeBuf = Buffer.from('MZ\x90\x00fakebinary');
+    const exeCheck = verifyUploadedMagicBytes('application/pdf', exeBuf);
+    assert.equal(exeCheck.safe, false);
+    assert.equal(exeCheck.scanStatus, 'QUARANTINED');
+    assert.ok(exeCheck.flags.includes('EXECUTABLE_PE_DETECTED'));
+
+    const pngBuf = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0]);
+    const mismatch = verifyUploadedMagicBytes('application/pdf', pngBuf);
+    assert.equal(mismatch.safe, false);
+    assert.equal(mismatch.detectedMime, 'image/png');
+    assert.ok(mismatch.flags.includes('MIME_TYPE_MISMATCH'));
   });
 });
