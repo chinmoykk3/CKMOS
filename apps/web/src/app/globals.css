@@ -137,6 +137,7 @@ a {
 .col-6 { grid-column: span 6; }
 .col-5 { grid-column: span 5; }
 .col-4 { grid-column: span 4; }
+.col-3 { grid-column: span 3; }
 
 /* ---- Header block (Wrapped style) ---- */
 .ck-hero-header {
@@ -546,7 +547,7 @@ a {
   .ck-bento {
     grid-template-columns: 1fr;
   }
-  .col-12, .col-8, .col-7, .col-6, .col-5, .col-4 {
+  .col-12, .col-8, .col-7, .col-6, .col-5, .col-4, .col-3 {
     grid-column: span 1;
   }
   .ck-bento-wrap {

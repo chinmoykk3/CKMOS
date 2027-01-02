@@ -5,8 +5,14 @@ import { formatMinorUnits } from '@ckmos/design-tokens';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { CurrentActor, RequirePermissions } from '../auth/auth.decorators';
-import type { AuthActor } from '../auth/rbac.policy';
+import { type AuthActor, hasPermission } from '../auth/rbac.policy';
+import { getActorDepartmentIds, resolveAccessTier } from '../auth/scope-filter';
 import { TenantService } from '../tenancy/tenant.service';
+import {
+  aggregateFeeDefaulters,
+  computeCollectionPercent,
+  computeGradeDistribution,
+} from './reports.calc';
 
 function csvCell(value: unknown): string {
   const str = String(value ?? '');
@@ -101,6 +107,198 @@ export class ReportsController {
             displayPending: formatMinorUnits(pendingPaise, currency),
           };
         }),
+      };
+    });
+  }
+
+  @Get('analytics')
+  @RequirePermissions('overview:read')
+  @Header('Cache-Control', 'private, max-age=30')
+  @ApiQuery({ name: 'tenant', required: false })
+  async getAnalytics(
+    @CurrentActor() actor: AuthActor | undefined,
+    @Query('tenant') tenantSlug?: string,
+  ) {
+    if (actor && actor.roles.length === 1 && actor.roles[0] === 'STUDENT') {
+      throw new ForbiddenException({
+        code: 'REPORTS_RESTRICTED',
+        message: 'Analytics reports are restricted to faculty and administrators.',
+      });
+    }
+
+    const tier = resolveAccessTier(actor);
+    const deptIds = getActorDepartmentIds(actor);
+    const canSeeFinance = !actor || hasPermission(actor, 'finance:read');
+    const tenant = await this.tenants.resolveActiveTenant(tenantSlug);
+    const threshold = tenant.settings?.attendanceThresholdPct ?? 75;
+    const currency = tenant.settings?.currency ?? 'INR';
+    const deptFilter =
+      (tier === 'hod' || tier === 'faculty') && deptIds.length > 0
+        ? { id: { in: deptIds } }
+        : {};
+    const studentDeptFilter =
+      (tier === 'hod' || tier === 'faculty') && deptIds.length > 0
+        ? { departmentId: { in: deptIds } }
+        : {};
+
+    return this.prisma.withTenant(tenant.id, async (tx) => {
+      const [departments, shortageRows, marksRows, unpaidInvoices] = await Promise.all([
+        tx.department.findMany({
+          where: { tenantId: tenant.id, ...deptFilter },
+          orderBy: { code: 'asc' },
+          include: {
+            students: {
+              where: { status: 'ACTIVE' },
+              select: {
+                attendancePercent: true,
+                invoices: canSeeFinance
+                  ? { select: { amountPaise: true, paidPaise: true, status: true } }
+                  : false,
+              },
+            },
+          },
+        }),
+        tx.student.findMany({
+          where: {
+            tenantId: tenant.id,
+            status: 'ACTIVE',
+            attendancePercent: { lt: threshold },
+            ...studentDeptFilter,
+          },
+          include: {
+            department: { select: { code: true } },
+            programme: { select: { code: true } },
+          },
+          orderBy: [{ attendancePercent: 'asc' }, { registrationNumber: 'asc' }],
+          take: 20,
+        }),
+        tx.marksEntry.findMany({
+          where: {
+            tenantId: tenant.id,
+            ...(studentDeptFilter.departmentId
+              ? { student: { departmentId: studentDeptFilter.departmentId } }
+              : {}),
+          },
+          select: { letterGrade: true },
+          take: 5000,
+        }),
+        canSeeFinance
+          ? tx.feeInvoice.findMany({
+              where: {
+                tenantId: tenant.id,
+                status: { in: ['OVERDUE', 'PARTIAL', 'ISSUED'] },
+              },
+              include: {
+                student: {
+                  select: {
+                    id: true,
+                    registrationNumber: true,
+                    fullName: true,
+                    department: { select: { code: true } },
+                  },
+                },
+              },
+              take: 5000,
+            })
+          : Promise.resolve([]),
+      ]);
+
+      let activeStudents = 0;
+      let sumAtt = 0;
+      let attCount = 0;
+      let shortageCount = 0;
+      let totalBilled = 0n;
+      let totalCollected = 0n;
+      let overdueInvoiceCount = 0;
+
+      const departmentBars = departments.map((dept) => {
+        let dSumAtt = 0;
+        let dAttCount = 0;
+        let dBelow = 0;
+        let dBilled = 0n;
+        let dPaid = 0n;
+        for (const st of dept.students) {
+          activeStudents += 1;
+          if (st.attendancePercent !== null) {
+            const pct = Number(st.attendancePercent);
+            dSumAtt += pct;
+            dAttCount += 1;
+            sumAtt += pct;
+            attCount += 1;
+            if (pct < threshold) {
+              dBelow += 1;
+              shortageCount += 1;
+            }
+          }
+          if (Array.isArray(st.invoices)) {
+            for (const inv of st.invoices) {
+              dBilled += inv.amountPaise;
+              dPaid += inv.paidPaise;
+              totalBilled += inv.amountPaise;
+              totalCollected += inv.paidPaise;
+              if (inv.status === 'OVERDUE') overdueInvoiceCount += 1;
+            }
+          }
+        }
+        return {
+          code: dept.code,
+          name: dept.name,
+          studentCount: dept.students.length,
+          avgAttendancePercent: dAttCount > 0 ? Number((dSumAtt / dAttCount).toFixed(1)) : 0,
+          belowThresholdCount: dBelow,
+          collectionPercent: canSeeFinance ? computeCollectionPercent(dBilled, dPaid) : null,
+        };
+      });
+
+      const totalPending = totalBilled > totalCollected ? totalBilled - totalCollected : 0n;
+      const feeDefaulters = canSeeFinance
+        ? aggregateFeeDefaulters(
+            unpaidInvoices.map((inv) => ({
+              studentId: inv.student.id,
+              registrationNumber: inv.student.registrationNumber,
+              fullName: inv.student.fullName,
+              departmentCode: inv.student.department.code,
+              status: inv.status,
+              amountPaise: inv.amountPaise,
+              paidPaise: inv.paidPaise,
+            })),
+            20,
+          ).map((row) => ({
+            ...row,
+            pendingPaise: row.pendingPaise.toString(),
+            displayPending: formatMinorUnits(row.pendingPaise, currency),
+          }))
+        : [];
+
+      return {
+        currency,
+        attendanceThresholdPct: threshold,
+        canSeeFinance,
+        generatedAt: new Date().toISOString(),
+        totals: {
+          activeStudents,
+          shortageCount,
+          avgAttendancePct: attCount > 0 ? Number((sumAtt / attCount).toFixed(1)) : 0,
+          collectionPercent: canSeeFinance
+            ? computeCollectionPercent(totalBilled, totalCollected)
+            : null,
+          displayCollected: canSeeFinance ? formatMinorUnits(totalCollected, currency) : '—',
+          displayPending: canSeeFinance ? formatMinorUnits(totalPending, currency) : '—',
+          overdueInvoiceCount: canSeeFinance ? overdueInvoiceCount : 0,
+          marksAnalyzed: marksRows.length,
+        },
+        departmentBars,
+        gradeDistribution: computeGradeDistribution(marksRows.map((m) => m.letterGrade)),
+        shortageWatchlist: shortageRows.map((s) => ({
+          id: s.id,
+          registrationNumber: s.registrationNumber,
+          fullName: s.fullName,
+          departmentCode: s.department.code,
+          programmeCode: s.programme.code,
+          semester: s.semester,
+          attendancePercent: s.attendancePercent !== null ? Number(s.attendancePercent) : 0,
+        })),
+        feeDefaulters,
       };
     });
   }
