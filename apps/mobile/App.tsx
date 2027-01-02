@@ -7,9 +7,11 @@ import {
   StatusBar,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { changePassword, fetchNotifications } from './src/api';
 import { detectDefaultApiBaseUrl } from './src/host';
 import { AlertsScreen } from './src/screens/AlertsScreen';
 import { AssistantScreen } from './src/screens/AssistantScreen';
@@ -35,6 +37,26 @@ export default function App() {
   const [session, setSession] = useState<MobileSession | null>(null);
   const [booting, setBooting] = useState(true);
   const [tab, setTab] = useState<Tab>('Home');
+  const [unreadAlerts, setUnreadAlerts] = useState(0);
+  const [showPwForm, setShowPwForm] = useState(false);
+  const [currentPw, setCurrentPw] = useState('');
+  const [newPw, setNewPw] = useState('');
+  const [pwBusy, setPwBusy] = useState(false);
+  const [pwMsg, setPwMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+
+  useEffect(() => {
+    if (!session) {
+      setUnreadAlerts(0);
+      return;
+    }
+    let active = true;
+    void fetchNotifications(session, { unreadOnly: true }).then((res) => {
+      if (active && res.ok) setUnreadAlerts(res.data.unreadCount);
+    });
+    return () => {
+      active = false;
+    };
+  }, [session]);
 
   useEffect(() => {
     let active = true;
@@ -59,6 +81,31 @@ export default function App() {
     await clearSession();
     setSession(null);
     setTab('Home');
+    setShowPwForm(false);
+    setPwMsg(null);
+  }
+
+  async function handleChangePassword() {
+    if (!session) return;
+    if (newPw.length < 8) {
+      setPwMsg({ kind: 'err', text: 'New password must be at least 8 characters.' });
+      return;
+    }
+    setPwBusy(true);
+    setPwMsg(null);
+    const res = await changePassword(session, {
+      ...(currentPw ? { currentPassword: currentPw } : {}),
+      newPassword: newPw,
+    });
+    setPwBusy(false);
+    if (res.ok) {
+      setCurrentPw('');
+      setNewPw('');
+      setShowPwForm(false);
+      setPwMsg({ kind: 'ok', text: `Password updated for ${res.data.email}.` });
+    } else {
+      setPwMsg({ kind: 'err', text: res.error });
+    }
   }
 
   if (booting) {
@@ -111,7 +158,9 @@ export default function App() {
         {tab === 'Home' && <HomeScreen session={session} />}
         {tab === 'Campus' && <CampusScreen session={session} />}
         {tab === 'Timetable' && <TimetableScreen session={session} />}
-        {tab === 'Alerts' && <AlertsScreen session={session} />}
+        {tab === 'Alerts' && (
+          <AlertsScreen session={session} onUnreadChange={setUnreadAlerts} />
+        )}
         {tab === 'Ask' && <AssistantScreen session={session} />}
         {tab === 'Profile' && (
           <ScrollView contentContainerStyle={styles.content}>
@@ -159,11 +208,66 @@ export default function App() {
               </View>
             </View>
 
-            <View style={[styles.card, { backgroundColor: COLORS.mint }]}>
+            <View style={[styles.card, { backgroundColor: COLORS.mint, gap: 8 }]}>
               <Text style={styles.label}>SECURITY</Text>
               <Text style={styles.body}>
                 Tokens are stored via platform Keychain/Keystore when expo-secure-store is installed (in-memory fallback otherwise). Use system-browser OIDC PKCE via Keycloak before production rollout.
               </Text>
+              <TouchableOpacity
+                onPress={() => {
+                  setShowPwForm((v) => !v);
+                  setPwMsg(null);
+                }}
+                style={[styles.signOutBtn, { marginTop: 6, paddingVertical: 10 }]}
+                accessibilityRole="button"
+              >
+                <Text style={styles.signOutText}>
+                  {showPwForm ? 'Cancel password change' : 'Change password'}
+                </Text>
+              </TouchableOpacity>
+              {pwMsg && (
+                <Text
+                  style={[
+                    styles.body,
+                    {
+                      fontWeight: '700',
+                      color: pwMsg.kind === 'err' ? COLORS.amber : COLORS.green,
+                    },
+                  ]}
+                >
+                  {pwMsg.text}
+                </Text>
+              )}
+              {showPwForm && (
+                <View style={{ gap: 8, marginTop: 4 }}>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="Current password (blank if none set)"
+                    placeholderTextColor="#6d716f"
+                    secureTextEntry
+                    value={currentPw}
+                    onChangeText={setCurrentPw}
+                  />
+                  <TextInput
+                    style={styles.input}
+                    placeholder="New password (min 8 chars)"
+                    placeholderTextColor="#6d716f"
+                    secureTextEntry
+                    value={newPw}
+                    onChangeText={setNewPw}
+                  />
+                  <TouchableOpacity
+                    disabled={pwBusy}
+                    onPress={() => void handleChangePassword()}
+                    style={[styles.signOutBtn, { backgroundColor: COLORS.ink, paddingVertical: 11 }]}
+                    accessibilityRole="button"
+                  >
+                    <Text style={[styles.signOutText, { color: COLORS.white }]}>
+                      {pwBusy ? 'Updating…' : 'Save new password'}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              )}
             </View>
 
             <TouchableOpacity
@@ -190,6 +294,9 @@ export default function App() {
             >
               <Text style={[styles.tabText, active && { color: COLORS.white }]}>
                 {item.label}
+                {item.key === 'Alerts' && unreadAlerts > 0
+                  ? ` (${unreadAlerts > 99 ? '99+' : unreadAlerts})`
+                  : ''}
               </Text>
             </TouchableOpacity>
           );
@@ -265,6 +372,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   signOutText: { fontSize: 14, fontWeight: '700', color: COLORS.ink },
+  input: {
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.ink,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 14,
+    color: COLORS.ink,
+  },
   tabBar: {
     flexDirection: 'row',
     justifyContent: 'space-between',

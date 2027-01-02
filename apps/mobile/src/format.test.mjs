@@ -73,3 +73,13 @@ test('TimetableScreen supports day tabs, room chips, and search filtering', () =
   assert.match(src, /Clear filters/);
   assert.match(src, /Search course, faculty, or room/);
 });
+
+test('AlertsScreen supports category filters, mark-all-read, and App tab badge', () => {
+  const alertsSrc = fs.readFileSync(path.join(mobileRoot, 'src/screens/AlertsScreen.tsx'), 'utf8');
+  assert.match(alertsSrc, /markAllNotificationsRead/);
+  assert.match(alertsSrc, /CATEGORIES/);
+  assert.match(alertsSrc, /onUnreadChange/);
+  const appSrc = fs.readFileSync(path.join(mobileRoot, 'App.tsx'), 'utf8');
+  assert.match(appSrc, /unreadAlerts/);
+  assert.match(appSrc, /changePassword/);
+});

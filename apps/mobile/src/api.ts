@@ -207,10 +207,13 @@ export function fetchTimetable(session: MobileSession) {
   return callApi<TimetableSlot[]>(session.apiBaseUrl, '/staff/timetable', session.token);
 }
 
-export function fetchNotifications(session: MobileSession) {
+export function fetchNotifications(session: MobileSession, opts?: { unreadOnly?: boolean; category?: string }) {
+  const qs = new URLSearchParams({ limit: '25' });
+  if (opts?.unreadOnly) qs.set('unreadOnly', 'true');
+  if (opts?.category) qs.set('category', opts.category);
   return callApi<{ data: NotificationItem[]; unreadCount: number }>(
     session.apiBaseUrl,
-    '/notifications?limit=25',
+    `/notifications?${qs.toString()}`,
     session.token,
   );
 }
@@ -221,6 +224,30 @@ export function markNotificationRead(session: MobileSession, id: string) {
     `/notifications/${encodeURIComponent(id)}/read`,
     session.token,
     { method: 'POST' },
+  );
+}
+
+export function markAllNotificationsRead(session: MobileSession) {
+  return callApi<{ updatedCount: number }>(
+    session.apiBaseUrl,
+    '/notifications/read-all',
+    session.token,
+    { method: 'POST' },
+  );
+}
+
+export function changePassword(
+  session: MobileSession,
+  payload: { currentPassword?: string; newPassword: string },
+) {
+  return callApi<{ ok: true; email: string }>(
+    session.apiBaseUrl,
+    '/auth/change-password',
+    session.token,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
   );
 }
 

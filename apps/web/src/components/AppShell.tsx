@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
@@ -11,6 +11,7 @@ import {
 } from '@/lib/auth';
 import { CommandPalette } from '@/components/CommandPalette';
 import { ChangePasswordModal } from '@/components/ChangePasswordModal';
+import { fetchNotifications } from '@/lib/api';
 
 interface NavItem {
   href: string;
@@ -62,6 +63,43 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { session, hydrated, clearSession } = useAuth();
   const [pwOpen, setPwOpen] = useState(false);
   const [pwTab, setPwTab] = useState<'self' | 'admin'>('self');
+  const [unreadCount, setUnreadCount] = useState(0);
+
+  const refreshUnread = useCallback(async () => {
+    if (!session) return;
+    const res = await fetchNotifications({ unreadOnly: true, limit: 1 });
+    if (res.ok) {
+      setUnreadCount(res.data.unreadCount);
+    }
+  }, [session]);
+
+  useEffect(() => {
+    if (!hydrated || !session) return;
+    void refreshUnread();
+
+    const onChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ unreadCount?: number }>).detail;
+      if (typeof detail?.unreadCount === 'number') {
+        setUnreadCount(detail.unreadCount);
+      } else {
+        void refreshUnread();
+      }
+    };
+    const onFocus = () => {
+      if (document.visibilityState === 'visible') void refreshUnread();
+    };
+    window.addEventListener('ckmos:notifications-changed', onChanged);
+    window.addEventListener('focus', onFocus);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void refreshUnread();
+    }, 60_000);
+
+    return () => {
+      window.removeEventListener('ckmos:notifications-changed', onChanged);
+      window.removeEventListener('focus', onFocus);
+      window.clearInterval(timer);
+    };
+  }, [hydrated, session, refreshUnread]);
 
   useEffect(() => {
     if (hydrated && !session) {
@@ -128,6 +166,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 data-active={active ? 'true' : 'false'}
               >
                 <span>{item.label}</span>
+                {item.href === '/notifications' && unreadCount > 0 && (
+                  <span
+                    className="ck-mono-id"
+                    aria-label={`${unreadCount} unread notifications`}
+                    style={{
+                      background: active ? 'var(--mint)' : 'var(--yellow)',
+                      color: 'var(--ink)',
+                      border: '1px solid var(--ink)',
+                      borderRadius: 999,
+                      padding: '1px 7px',
+                      fontSize: '0.68rem',
+                      fontWeight: 700,
+                      lineHeight: 1.35,
+                    }}
+                  >
+                    {unreadCount > 99 ? '99+' : unreadCount}
+                  </span>
+                )}
               </Link>
             );
           })}
@@ -226,6 +282,35 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 setPwOpen(true);
               }}
             />
+            <Link
+              href="/notifications"
+              className="ck-no-print"
+              aria-label={`Notifications (${unreadCount} unread)`}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                padding: '5px 10px',
+                borderRadius: 999,
+                border: '1px solid var(--ink)',
+                background: unreadCount > 0 ? 'var(--yellow)' : 'var(--white)',
+                color: 'var(--ink)',
+                fontFamily: 'var(--font-mono)',
+                fontSize: '0.72rem',
+                fontWeight: 700,
+              }}
+            >
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path
+                  d="M8 2.2a3.6 3.6 0 0 0-3.6 3.6v2.6L3 10.6h10l-1.4-2.2V5.8A3.6 3.6 0 0 0 8 2.2Z"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  strokeLinejoin="round"
+                />
+                <path d="M6.4 12.2a1.6 1.6 0 0 0 3.2 0" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+              </svg>
+              <span>{unreadCount > 99 ? '99+' : unreadCount}</span>
+            </Link>
             <span className="ck-meta">@{session.tenantSlug} · INR (₹)</span>
           </div>
         </header>

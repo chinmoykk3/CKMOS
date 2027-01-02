@@ -29,6 +29,7 @@ export default function NotificationsPage() {
   const [items, setItems] = useState<NotificationDto[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [unreadOnly, setUnreadOnly] = useState(false);
+  const [categoryFilter, setCategoryFilter] = useState<string>('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -42,16 +43,27 @@ export default function NotificationsPage() {
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
-    const res = await fetchNotifications({ unreadOnly, limit: 30 });
+    const res = await fetchNotifications({
+      unreadOnly,
+      category: categoryFilter || undefined,
+      limit: 30,
+    });
     if (res.ok) {
       setItems(res.data.data);
       setUnreadCount(res.data.unreadCount);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent('ckmos:notifications-changed', {
+            detail: { unreadCount: res.data.unreadCount },
+          }),
+        );
+      }
     } else {
       setError(res.error);
       setItems([]);
     }
     setLoading(false);
-  }, [unreadOnly]);
+  }, [unreadOnly, categoryFilter]);
 
   useEffect(() => {
     void load();
@@ -131,6 +143,28 @@ export default function NotificationsPage() {
               </Button>
             )}
           </div>
+        </div>
+
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 14 }}>
+          <button
+            type="button"
+            className={categoryFilter === '' ? 'ck-btn ck-btn-primary' : 'ck-btn ck-btn-secondary'}
+            style={{ padding: '5px 12px', fontSize: '0.75rem' }}
+            onClick={() => setCategoryFilter('')}
+          >
+            All
+          </button>
+          {CATEGORIES.map((cat) => (
+            <button
+              key={cat}
+              type="button"
+              className={categoryFilter === cat ? 'ck-btn ck-btn-primary' : 'ck-btn ck-btn-secondary'}
+              style={{ padding: '5px 12px', fontSize: '0.75rem' }}
+              onClick={() => setCategoryFilter(categoryFilter === cat ? '' : cat)}
+            >
+              {cat}
+            </button>
+          ))}
         </div>
 
         {isAdmin && (

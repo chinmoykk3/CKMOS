@@ -865,12 +865,14 @@ export async function decideApprovalApi(
 
 export async function fetchNotifications(params: {
   unreadOnly?: boolean;
+  category?: string;
   cursor?: string | null;
   limit?: number;
 }): Promise<{ ok: true; data: NotificationsListResponse } | { ok: false; error: string }> {
   try {
     const url = new URL(`${API_BASE}/notifications`);
     if (params.unreadOnly) url.searchParams.set('unreadOnly', 'true');
+    if (params.category) url.searchParams.set('category', params.category);
     if (params.cursor) url.searchParams.set('cursor', params.cursor);
     url.searchParams.set('limit', String(params.limit ?? 25));
     const res = await apiFetch(url.toString(), { cache: 'no-store' });

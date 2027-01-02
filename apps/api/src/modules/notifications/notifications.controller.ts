@@ -41,6 +41,7 @@ export class NotificationsController {
   @ApiQuery({ name: 'limit', required: false })
   @ApiQuery({ name: 'tenant', required: false })
   list(
+    @CurrentActor() actor: AuthActor | undefined,
     @Query('unreadOnly') unreadOnly?: string,
     @Query('category') category?: string,
     @Query('cursor') cursor?: string,
@@ -53,6 +54,7 @@ export class NotificationsController {
       cursor,
       limit,
       tenant,
+      actor,
     });
   }
 
@@ -72,8 +74,11 @@ export class NotificationsController {
   @Post('read-all')
   @RequirePermissions('overview:read')
   @ApiQuery({ name: 'tenant', required: false })
-  markAllRead(@Query('tenant') tenant?: string) {
-    return this.notifications.markAllRead(tenant);
+  markAllRead(
+    @CurrentActor() actor: AuthActor | undefined,
+    @Query('tenant') tenant?: string,
+  ) {
+    return this.notifications.markAllRead(tenant, actor);
   }
 
   @Post(':id/read')

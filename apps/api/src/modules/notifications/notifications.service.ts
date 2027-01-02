@@ -6,6 +6,8 @@ import type {
 import { buildCursorPage, parseCursorPagination } from '../../common/pagination';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import type { AuthActor } from '../auth/rbac.policy';
+import { resolveAccessTier } from '../auth/scope-filter';
 import { TenantService } from '../tenancy/tenant.service';
 import { CreateNotificationDto } from './dto/notification.dto';
 
@@ -17,21 +19,30 @@ export class NotificationsService {
     private readonly audit: AuditService,
   ) {}
 
+  private buildRecipientFilter(actor: AuthActor | undefined) {
+    if (!actor || resolveAccessTier(actor) === 'admin') return {};
+    const roles = Array.from(new Set(['ALL', ...actor.roles.map((r) => r.toUpperCase())]));
+    return { recipientRole: { in: roles } };
+  }
+
   async list(params: {
     unreadOnly?: boolean;
     category?: string;
     cursor?: string;
     limit?: string;
     tenant?: string;
+    actor?: AuthActor;
   }): Promise<NotificationsListResponse> {
     const tenant = await this.tenants.resolveActiveTenant(params.tenant);
     const { limit, cursor } = parseCursorPagination(params.limit, params.cursor);
+    const roleFilter = this.buildRecipientFilter(params.actor);
 
     return this.prisma.withTenant(tenant.id, async (tx) => {
       const [rows, unreadCount] = await Promise.all([
         tx.notification.findMany({
           where: {
             tenantId: tenant.id,
+            ...roleFilter,
             ...(params.unreadOnly ? { isRead: false } : {}),
             ...(params.category?.trim()
               ? { category: params.category.trim().toUpperCase() }
@@ -42,7 +53,7 @@ export class NotificationsService {
           ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
         }),
         tx.notification.count({
-          where: { tenantId: tenant.id, isRead: false },
+          where: { tenantId: tenant.id, isRead: false, ...roleFilter },
         }),
       ]);
 
@@ -125,11 +136,12 @@ export class NotificationsService {
     });
   }
 
-  async markAllRead(tenantSlug?: string) {
+  async markAllRead(tenantSlug?: string, actor?: AuthActor) {
     const tenant = await this.tenants.resolveActiveTenant(tenantSlug);
+    const roleFilter = this.buildRecipientFilter(actor);
     return this.prisma.withTenant(tenant.id, async (tx) => {
       const result = await tx.notification.updateMany({
-        where: { tenantId: tenant.id, isRead: false },
+        where: { tenantId: tenant.id, isRead: false, ...roleFilter },
         data: { isRead: true },
       });
       return { updatedCount: result.count };
