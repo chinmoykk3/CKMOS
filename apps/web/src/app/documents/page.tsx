@@ -3,11 +3,13 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AppShell } from '@/components/AppShell';
 import { Button } from '@/components/Button';
+import { useFeedback } from '@/components/FeedbackProvider';
 import {
   fetchDocuments,
   fetchDownloadUrlApi,
   requestUploadUrlApi,
   runOcrReviewApi,
+  verifyDocumentSignatureApi,
   type DocumentMetaView,
   type OcrReviewResponseView,
 } from '@/lib/api';
@@ -33,6 +35,7 @@ const SAMPLE_SUBMITTED = JSON.stringify(
 );
 
 export default function DocumentsPage() {
+  const { toast } = useFeedback();
   const [documentId, setDocumentId] = useState('doc-adm-1042');
   const [extractedJson, setExtractedJson] = useState(SAMPLE_EXTRACTED);
   const [submittedJson, setSubmittedJson] = useState(SAMPLE_SUBMITTED);
@@ -58,6 +61,16 @@ export default function DocumentsPage() {
     return Array.from(new Uint8Array(digest))
       .map((b) => b.toString(16).padStart(2, '0'))
       .join('');
+  }
+
+  async function readHeaderBase64(file: File): Promise<string> {
+    const slice = file.slice(0, 256);
+    const bytes = new Uint8Array(await slice.arrayBuffer());
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 1) {
+      bin += String.fromCharCode(bytes[i]);
+    }
+    return btoa(bin);
   }
 
   function handleFilePicked(e: React.ChangeEvent<HTMLInputElement>) {
@@ -100,6 +113,25 @@ export default function DocumentsPage() {
     }
 
     if (selectedFile) {
+      // Verify file magic-byte signature BEFORE uploading bytes to object storage
+      const headerBase64 = await readHeaderBase64(selectedFile);
+      const sigRes = await verifyDocumentSignatureApi(res.data.documentId, headerBase64);
+      if (sigRes.ok && !sigRes.data.safe) {
+        const flagList = sigRes.data.flags.join(', ') || 'INVALID_SIGNATURE';
+        setError(
+          `Upload blocked & quarantined: "${selectedFile.name}" failed magic-byte inspection (${flagList}).`,
+        );
+        toast(
+          `Blocked ${selectedFile.name} (${flagList}).`,
+          'error',
+          'File quarantined',
+        );
+        setSelectedFile(null);
+        await loadDocs();
+        setIssuingUrl(false);
+        return;
+      }
+
       try {
         const putRes = await fetch(res.data.uploadUrl, {
           method: 'PUT',
@@ -109,8 +141,9 @@ export default function DocumentsPage() {
         if (!putRes.ok) {
           setError(`Presigned URL issued, but object upload failed (HTTP ${putRes.status}). Check MinIO bucket and CORS settings.`);
         } else {
+          const verifiedLabel = sigRes.ok && sigRes.data.safe ? ' · signature CLEAN' : '';
           setSignedNotice({
-            label: `Uploaded ${selectedFile.name} to object storage (${res.data.storageKey})`,
+            label: `Uploaded ${selectedFile.name} to object storage${verifiedLabel} (${res.data.storageKey})`,
             url: res.data.uploadUrl,
             expiresInSec: res.data.expiresInSec,
           });
@@ -322,7 +355,14 @@ export default function DocumentsPage() {
                           className={
                             doc.scanStatus === 'CLEAN'
                               ? 'ck-badge ck-badge-mint'
-                              : 'ck-badge ck-badge-yellow'
+                              : doc.scanStatus === 'QUARANTINED'
+                                ? 'ck-badge ck-badge-yellow'
+                                : 'ck-badge'
+                          }
+                          style={
+                            doc.scanStatus === 'QUARANTINED'
+                              ? { borderColor: 'var(--ink)', fontWeight: 700 }
+                              : undefined
                           }
                         >
                           {doc.scanStatus}

@@ -1445,6 +1445,43 @@ export async function fetchDocuments(): Promise<
   }
 }
 
+export async function verifyDocumentSignatureApi(
+  documentId: string,
+  headerBase64: string,
+): Promise<
+  | {
+      ok: true;
+      data: {
+        documentId: string;
+        fileName: string;
+        declaredMime: string;
+        detectedMime: string | null;
+        safe: boolean;
+        scanStatus: 'CLEAN' | 'QUARANTINED';
+        flags: string[];
+      };
+    }
+  | { ok: false; error: string }
+> {
+  try {
+    const res = await apiFetch(
+      `${API_BASE}/documents/${encodeURIComponent(documentId)}/verify-signature`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ headerBase64 }),
+      },
+    );
+    if (!res.ok) {
+      const err = await res.json().catch(() => null);
+      return { ok: false, error: err?.message || `API returned HTTP ${res.status}.` };
+    }
+    return { ok: true, data: await res.json() };
+  } catch {
+    return { ok: false, error: 'Network error while verifying document signature.' };
+  }
+}
+
 export async function requestUploadUrlApi(payload: {
   fileName: string;
   mimeType: string;
