@@ -9,6 +9,7 @@ import {
   type PortalKind,
   useAuth,
 } from '@/lib/auth';
+import { CommandPalette } from '@/components/CommandPalette';
 
 interface NavItem {
   href: string;
@@ -189,6 +190,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </span>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <CommandPalette
+              routes={visibleItems.map((item) => ({ href: item.href, label: item.label }))}
+              portal={portal}
+              isHod={isHod}
+              onLogout={handleLogout}
+            />
             <span className="ck-meta">@{session.tenantSlug} · INR (₹)</span>
           </div>
         </header>

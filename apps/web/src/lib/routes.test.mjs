@@ -84,3 +84,11 @@ test('FeedbackProvider is mounted globally and no native browser dialogs remain'
     );
   }
 });
+
+test('CommandPalette is mounted in AppShell', () => {
+  assert.ok(appShellSrc.includes('CommandPalette'), 'AppShell.tsx must mount CommandPalette');
+  assert.ok(
+    fs.existsSync(path.join(webRoot, 'src/components/CommandPalette.tsx')),
+    'Missing CommandPalette.tsx component',
+  );
+});
